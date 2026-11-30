@@ -48,6 +48,13 @@ if [[ -n "${COPAD_MUX_PANE:-}" ]] && command -v comux >/dev/null 2>&1; then
     fi
 fi
 
+# Inside an AIDE terminal pane, AIDE notifies: its session-only hooks (aide-mux hook claude
+# stop / notification / session-end, Codex's notify) already post the notice with the pane, so a
+# toast here would be a second one.
+if [[ -n "${AIDE_MUX_PANE:-}" && -n "${AIDE_TERMINAL_SOCKET:-}" ]]; then
+    exit 0
+fi
+
 tmux_session=""
 tmux_window_idx=""
 tmux_window_name=""
