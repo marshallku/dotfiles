@@ -29,9 +29,9 @@ TODAY=$(date '+%Y-%m-%d')
 BASE_DAYS="${TRIPWIRE_BASELINE_DAYS:-6}"
 SINCE=$(date -d "-${BASE_DAYS} days" '+%Y-%m-%d' 2>/dev/null \
      || date -v-"${BASE_DAYS}"d '+%Y-%m-%d' 2>/dev/null || echo "$TODAY")
-WEEK_AGO=$(date -d '-7 days' '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null \
+WEEK_AGO=$(date -u -d '-7 days' '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null \
         || date -u -v-7d '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || echo "1970-01-01T00:00:00Z")
-DAY_AGO=$(date -d '-1 day' '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null \
+DAY_AGO=$(date -u -d '-1 day' '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null \
        || date -u -v-1d '+%Y-%m-%dT%H:%M:%SZ' 2>/dev/null || echo "1970-01-01T00:00:00Z")
 
 TRIPS=()
@@ -79,6 +79,25 @@ if [ -f "$EVENTS" ]; then
                older:  ([.[] | select(.ts <  $since)] | length)})
         | [.[] | select(.recent == 0 and .older > 0) | .c] | join(", ")
     ' "$EVENTS" 2>/dev/null | head -n1 | tr -d '\n')
+fi
+# A component counts only while its hook or script still exists (a removed hook's old events
+# stay in the ledger), and its human log proves it alive: hooks such as session-size and
+# skill-route record an event only when they act and log every skip to hooks-debug.log.
+if [ -n "$SILENT" ]; then
+    WEEK_AGO_LOCAL=$(date -d '-7 days' '+%Y-%m-%d %H:%M:%S' 2>/dev/null \
+                  || date -v-7d '+%Y-%m-%d %H:%M:%S' 2>/dev/null || echo "1970-01-01 00:00:00")
+    LOGGED=$(awk -v since="[$WEEK_AGO_LOCAL]" 'substr($0, 1, 21) >= since { sub(/:$/, "", $3); print $3 }' \
+        "${HOOK_LOG_FILE:-$HOME/.claude/hooks-debug.log}" 2>/dev/null | sort -u)
+    KEPT=()
+    while IFS= read -r c; do
+        c="${c# }"
+        [ -n "$c" ] || continue
+        [ -e "$HOME/.claude/hooks/$c.sh" ] || [ -e "$HOME/.claude/scripts/$c.sh" ] \
+            || [ -e "$HOME/.claude/scripts/$c.py" ] || continue
+        grep -qxF -- "$c" <<< "$LOGGED" && continue
+        KEPT+=("$c")
+    done <<< "$(printf '%s' "$SILENT" | tr ',' '\n')"
+    SILENT=$(IFS=,; printf '%s' "${KEPT[*]:-}" | sed 's/,/, /g')
 fi
 # post-typecheck runs only on Edit/Write, so its silence means "dead" only if this machine
 # edited anything this week.

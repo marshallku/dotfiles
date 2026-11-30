@@ -146,6 +146,19 @@ echo "rc=$?"'''
         (self.home / ".claude/state/dirty-s.log").write_text("x\n")  # this machine edited files
         self.assertIn("post-typecheck", self.tripwire())
 
+    def test_removed_hooks_and_hooks_alive_in_the_log_are_not_silent(self):
+        ledger = self.home / ".claude/state/hook-events.jsonl"
+        old = {"ts": "2026-01-01T00:00:00Z", "event": "x"}
+        ledger.write_text("".join(json.dumps({**old, "component": c}) + "\n"
+                                  for c in ("retired-hook", "skill-route", "session-size")))
+        stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+        (self.home / ".claude/hooks-debug.log").write_text(f"[{stamp}] skill-route: skip: no routes file\n"
+                                                           "[2020-01-01 00:00:00] session-size: skip\n")
+        out = self.tripwire()
+        self.assertNotIn("retired-hook", out)  # its file is gone
+        self.assertNotIn("skill-route", out)   # skips are logged, not recorded as events
+        self.assertIn("no events in 7 days from: session-size", out)
+
     def test_install_drift_trips(self):
         hooks = self.root / "perfile-hooks"
         hooks.mkdir()
