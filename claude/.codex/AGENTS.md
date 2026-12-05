@@ -157,6 +157,9 @@ it is in code this diff changed and the behavior is user-observable), equivalent
 message/log-only (ignore). Never ask for a test whose only purpose is to kill a mutant that does
 not change observable behavior.
 
+When the author context lists code left as unused (`미사용: file:line name — reason`), check the
+reason; an unused definition or a test-only seam the diff adds without one is INFORMATIONAL.
+
 ---
 
 ## Review Output Contract

@@ -69,6 +69,18 @@ fi
 [ -z "$SENSOR_BROKEN" ] && SENSOR_BROKEN=0
 [ "$SENSOR_BROKEN" -gt 0 ] 2>/dev/null && TRIPS+=("post-typecheck hit ${SENSOR_BROKEN} checker_error/timeout in 24h — the sensor is failing, not passing")
 
+# A sensor whose tool is not installed records only skips, which the silence check reads as alive.
+MISSING_TOOL=""
+if [ -f "$EVENTS" ]; then
+    MISSING_TOOL=$(jq -s -r --arg since "$DAY_AGO" '
+        [.[] | select(.ts >= $since and .event == "skip"
+                      and ((.reason // "") | test("^(no_uv|no_go|no_cargo|missing_script)$")))]
+        | group_by(.component + " " + .reason)
+        | map("\(.[0].component) (\(.[0].reason) ×\(length))") | join(", ")
+    ' "$EVENTS" 2>/dev/null | head -n1 | tr -d '\n')
+fi
+[ -n "$MISSING_TOOL" ] && TRIPS+=("skipped in 24h for a missing tool: ${MISSING_TOOL} — install it or disable the sensor")
+
 # A component with events before the last 7 days but none since has stopped running.
 SILENT=""
 if [ -f "$EVENTS" ]; then

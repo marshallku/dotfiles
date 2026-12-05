@@ -154,16 +154,18 @@ class CommentGuardTests(unittest.TestCase):
         marker = self.home / ".claude/state/comment-guard-disabled"
         marker.touch()
         self.assertEqual(self.hook("comment-guard.sh", payload), {})
+        self.assertEqual(self.events()[-1]["reason"], "disabled_marker")
         marker.unlink()
+        system_uv = [p for p in ("/usr/bin/uv", "/opt/homebrew/bin/uv", "/usr/local/bin/uv") if Path(p).exists()]
+        if system_uv:
+            self.skipTest(f"the hook finds {system_uv[0]} outside PATH and HOME, so no_uv cannot be reached here")
         no_uv = {**self.env, "PATH": "/usr/bin:/bin", "HOME": str(self.root / "nouv-home")}
         (self.root / "nouv-home/.claude/state").mkdir(parents=True)
         out = subprocess.run(["bash", str(CLAUDE / "hooks/comment-guard.sh")], input=json.dumps(payload),
                              text=True, capture_output=True, env=no_uv)
         self.assertEqual((out.returncode, out.stdout.strip()), (0, "{}"))
-        if not Path("/usr/bin/uv").exists():
-            ledger = (self.root / "nouv-home/.claude/state/hook-events.jsonl").read_text()
-            self.assertIn('"reason":"no_uv"', ledger)
-        self.assertEqual(self.events()[-1]["reason"], "disabled_marker")
+        ledger = (self.root / "nouv-home/.claude/state/hook-events.jsonl").read_text()
+        self.assertIn('"reason":"no_uv"', ledger)
 
     def test_bash_edit_reaches_comment_guard(self):
         payload = {"tool_input": {"command": "python3 - <<'PY'\n...\nPY"}}

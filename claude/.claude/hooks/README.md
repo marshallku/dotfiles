@@ -232,6 +232,23 @@ The reviewer side is `### Test quality` in `.codex/AGENTS.md`: `[HOLLOW-TEST]` I
 only when the test is presented as this change's guard and a mutation it misses can be named. The
 writer side is the "Tests" block in `CLAUDE.md` and `.codex/AGENTS.md`.
 
+## Unused code — scripts/unused_changed.py
+
+`/cross-review` runs `unused_changed.py` before the first code review. It reports, over the staged
+index only: definitions on staged production lines whose name no other tracked code line mentions or
+only tests mention (the "seams only the test calls" the Tests rule bans), existing definitions whose
+last production mention the change deleted, and newly added unused-code suppressions. Text matching
+with `git grep --cached` rather than per-language tools (Go `deadcode`, knip, Periphery, detekt):
+the owner works in Go, TS (monorepos and single repos), Kotlin and some Rust on macOS and Linux, and
+those tools each need a build, an index or per-repo config. Same-named symbols hide findings rather
+than invent them; framework entry points are skipped by annotation (anything outside
+`PLAIN_ANNOTATIONS`), `override`, well-known interface method names (`ENTRY_NAMES`), and Swift members.
+One PCRE alternation (ERE when git lacks PCRE): `-w -F -f names` took 50 s on aide against 0.8 s. Names on deleted lines first go through a definition-only grep, so locals and fields never reach the mention search. The ERE path is checked by hand (forcing it needs a seam the tests would own).
+Measured 2026-12-06 by restaging 31 past commits of aide, sssup and blog: 1–5 s each, 6 findings,
+all still dead at HEAD (`session_vault`, `layoutMargin` test-only, three Rust design tokens), and
+the false positives found on the way (UIKit delegate methods, a `*deref` line read as a comment)
+fixed. Advisory: it does not gate approval.
+
 ## Codex Lens — mods/codex-lens
 
 A Claude Code mod (hooks module, not a shell hook) that shows the codex run working for the

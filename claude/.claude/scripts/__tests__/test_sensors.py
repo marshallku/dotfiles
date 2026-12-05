@@ -159,6 +159,20 @@ echo "rc=$?"'''
         self.assertNotIn("skill-route", out)   # skips are logged, not recorded as events
         self.assertIn("no events in 7 days from: session-size", out)
 
+    def test_skips_for_a_missing_tool_trip_and_other_skips_do_not(self):
+        now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        ledger = self.home / ".claude/state/hook-events.jsonl"
+        ledger.write_text("".join(json.dumps({"ts": now, "event": "skip", **e}) + "\n" for e in (
+            {"component": "post-typecheck", "reason": "no_tsconfig"},
+            {"component": "comment-guard", "reason": "disabled_marker"},
+        )))
+        self.assertNotIn("missing tool", self.tripwire())
+        with ledger.open("a") as handle:
+            for _ in range(2):
+                handle.write(json.dumps({"ts": now, "event": "skip", "component": "comment-guard",
+                                         "reason": "no_uv"}) + "\n")
+        self.assertIn("missing tool: comment-guard (no_uv ×2)", self.tripwire())
+
     def test_install_drift_trips(self):
         hooks = self.root / "perfile-hooks"
         hooks.mkdir()
