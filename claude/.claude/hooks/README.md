@@ -212,6 +212,26 @@ precision 0.81 / recall 0.96 for the two-model agreement, about $0.003 per comme
 work unit; on the last five dotfiles commits it flagged 11 of 54 added comments for $0.21.
 `COMMENT_REVIEW_CLAUDE` points it at another CLI (the tests use a fake).
 
+## Changed-line mutation — scripts/mutate_changed.py
+
+AI-written tests mostly fail by not failing: they pass with or without the change. `/cross-review`
+runs `mutate_changed.py --cmd "<narrow test command>"` before the first code review. It flips one
+operator per mutant on the production lines the staged diff adds (`CODE_EXTENSIONS`: rs/go/swift/ts/js/py/sh/kt/java/c/cpp/cs;
+test paths, comments, string literals and Rust `#[cfg(test)]` tails skipped), writes it in place so
+incremental build caches stay warm, runs the command, and restores the file. Lists survivors; no
+score, because a score turns into tests that pin implementation. In place rather than a temp copy:
+a fresh copy of a large Rust/Swift workspace rebuilds from scratch per mutant. Safety: only files
+whose working copy equals the index, a backup in `state/mutate-backup/<repo-hash>/` before every write
+(`--restore`, and a new run refuses while one is left), SIGINT/SIGTERM restore, and a final check that
+the index tree did not change. Compile errors count as unviable, port/fd exhaustion is retried then
+counted as env error, so neither inflates "killed". Advisory: it does not gate approval. Measured
+2026-12-05 on its own first version: 21 mutants, 6 survivors (2 equivalent, 4 real gaps fixed);
+timeouts dominate cost (60 s floor each).
+
+The reviewer side is `### Test quality` in `.codex/AGENTS.md`: `[HOLLOW-TEST]` INFORMATIONAL, CRITICAL
+only when the test is presented as this change's guard and a mutation it misses can be named. The
+writer side is the "Tests" block in `CLAUDE.md` and `.codex/AGENTS.md`.
+
 ## Codex Lens — mods/codex-lens
 
 A Claude Code mod (hooks module, not a shell hook) that shows the codex run working for the

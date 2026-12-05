@@ -44,6 +44,22 @@ small functions; the default is no comment.
 - Leave existing comments alone unless you are changing the code they describe or know they
   are wrong.
 
+Tests. A test earns its place by the regression it catches, not by existing. Before adding one,
+answer in your reply (not in code): which observable contract it protects, which credible
+regression makes it fail (for a bug fix, run it against the unfixed code and see it fail for
+that reason), and why existing tests miss it. If you cannot answer, do not write it; say so.
+
+- One owner per contract, at the strongest boundary that is still cheap. Do not add a second
+  test for behavior an existing test already pins; extend that test or skip.
+- Never write: assertion-free tests; self-comparisons; expected values produced by the code under
+  test or by re-implementing its logic; source text read as a string; mock-called-only
+  assertions; mocks that supply the asserted behavior; negative tests that pass on an unrelated
+  guard; names promising behavior the assertions never check; seams (export, flag, hook) that
+  only the test calls.
+- Edge cases come from the input domain of the changed code (empty, boundary, malformed, the
+  error path, concurrent use), one table-driven test per contract, not one test per variant.
+- Test counts and mutation scores are not goals; never report them as progress.
+
 ---
 
 ## 🤝 Codex Cross-Check & Harness Rules
@@ -59,7 +75,7 @@ the why, the hook registry, the ledgers and the history of what broke are in
 | Quick design question | `/ask-codex "q"` | read-only, one turn. Not for things you are 80%+ sure of. |
 | Plan pressure test | `/codex-plan` | read-only, multi-round; stop at ~3 rounds. Use for risky or wide plans, not every plan. |
 | Delegate a sub-task | `/codex-delegate` | background, **writes files**; only when the user opts in. Review its diff yourself. |
-| Review before commit | `/cross-review` | read-only VERDICT loop over the staged index; runs `comment_review.py` first. |
+| Review before commit | `/cross-review` | read-only VERDICT loop over the staged index; runs `comment_review.py` and `mutate_changed.py` first. |
 
 All of them run through `~/.claude/scripts/codex-exec.sh`: stdout is the final message (parse
 `VERDICT:` there), stderr is progress; exit `0` ok · `1` REVISE · `2` error · `3` resume
@@ -97,10 +113,10 @@ Codex, typed prompts only, with the resume command) instead of writing a transcr
 - Review is required for any implementation, configuration, dependency or agent-instruction
   change (`SKILL.md`, `AGENTS.md`, `CLAUDE.md`, `.claude/*`, `.codex/*` always). Docs-only
   changes may skip. Auth, permissions, secrets and shell/path handling are never skipped by size.
-- On REVISE: verify each finding against the code and a reproduction, fix minimally with a
-  regression test, re-stage, and resume with `--resume --response-file`. Keep going while
-  findings are valid and in scope; stop and show both sides on a repeated finding or when only
-  invalid / out-of-scope findings remain.
+- On REVISE: verify each finding against the code and a reproduction, fix minimally (a new
+  test only when it meets the Tests rule above and fails without the fix), re-stage, and resume
+  with `--resume --response-file`. Keep going while findings are valid and in scope; stop and
+  show both sides on a repeated finding or when only invalid / out-of-scope findings remain.
 - Commit only through `~/save.sh` (subject: `Verb …` from its list, or `type: …`). Never a raw
   git commit. No co-author or "Generated with" lines anywhere — commit messages, PR text,
   and GitHub merges (`gh pr merge` needs an explicit `--body`).
@@ -126,9 +142,9 @@ Codex, typed prompts only, with the resume command) instead of writing a transcr
 
 ### Autonomous loops (`/goal`, `/loop`)
 
-Per work unit: plan (if non-trivial) → codex plan review (if risky) → implement → unit test →
-e2e (if applicable) → `/cross-review` → `~/save.sh`. Skip a step only with a stated reason.
-Pause for the user only at planning checkpoints. `/iterate` encodes the same gate.
+Per work unit: plan (if non-trivial) → codex plan review (if risky) → implement → run the tests
+that cover it (new ones only per Tests) → e2e (if applicable) → `/cross-review` → `~/save.sh`.
+Skip a step only with a stated reason. Pause for the user only at planning checkpoints.
 
 Claude Code's built-in rm check asks a human even with permissions skipped, which stalls the
 loop, when it cannot resolve an rm target: a `bash -c` script spliced from quotes (`'"$B"'`), or

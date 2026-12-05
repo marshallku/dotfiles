@@ -60,18 +60,24 @@ describe('ComponentName', () => {
     });
 
     describe('Edge cases', () => {
-        it('should handle null input gracefully', () => {
-            // Test edge case
+        it.each([
+            [null, defaults],
+            ['', defaults],
+            ['  42 ', { value: 42 }],
+        ])('should parse %j as %j', (input, expected) => {
+            expect(parse(input)).toEqual(expected);
         });
     });
 });
 ```
 
 **RULES**:
-- Test names start with "should"
+- Test names start with "should", and the assertions check what the name promises
 - Arrange-Act-Assert pattern
 - Group related tests in `describe` blocks
-- Test edge cases explicitly
+- Edge cases come from the input domain (empty, boundary, malformed, error path), table-driven
 - Integration tests over unit tests (test behavior, not implementation)
+- Write a test only for a regression it would catch that existing tests miss; the full rule is
+  the "Tests" block in `~/.claude/CLAUDE.md`
 
 ---

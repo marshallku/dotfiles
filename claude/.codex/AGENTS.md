@@ -81,10 +81,19 @@ Code explains itself through names, types and small functions; the default is no
 
 ## Testing
 
-- Test what can break; skip trivially correct code.
-- Integration tests over mocks when the cost allows.
-- Tests should fail fast with a clear message.
-- Coverage percentage is not the goal.
+- A test earns its place by the regression it catches. Before adding one, answer in your reply:
+  which observable contract it protects, which credible regression makes it fail (for a bug fix,
+  run it against the unfixed code first), and why existing tests miss it. If you cannot, do not
+  write it; say so.
+- One owner per contract, at the strongest boundary that is still cheap. Extend the existing test
+  instead of adding a second one for the same contract.
+- Never write: assertion-free tests; self-comparisons; expected values produced by the code under
+  test or by re-implementing its logic; source text read as a string; mock-called-only
+  assertions; mocks that supply the asserted behavior; negative tests that pass on an unrelated
+  guard; names promising behavior the assertions never check; seams only the test calls.
+- Edge cases come from the input domain of the changed code (empty, boundary, malformed, error
+  path, concurrency), table-driven, not one test per variant.
+- Integration tests over mocks when the cost allows. Test counts and coverage are not goals.
 
 ---
 
@@ -129,6 +138,24 @@ CRITICAL even when the trigger is unusual.
 - TODO/FIXME comments
 
 Read files **outside the diff** when enum completeness, interface compatibility, or caller impact matters. A narrow diff view misses the real issues.
+
+### Test quality (tests the diff adds or changes)
+
+Do not ask for more tests or coverage. Check only whether the tests in the diff can fail:
+assertion-free; self-comparison; expected value produced by the code under test or re-implemented
+logic; source text read as a string; mock-called-only assertion; mock supplying the asserted
+behavior; negative case passing on a different guard than its name claims; name promising
+unexercised behavior; duplicate of a contract another test already pins at the same or a stronger
+boundary; production export/flag/hook added only for the test.
+
+Report each hit as INFORMATIONAL `[HOLLOW-TEST] file:line — pattern — the regression it cannot
+catch`. It is CRITICAL only when the test is presented as the guard for this change and you can
+name a mutation of the changed code it would not catch.
+
+When the author context lists surviving mutants, judge each one: missing case (CRITICAL only when
+it is in code this diff changed and the behavior is user-observable), equivalent, or
+message/log-only (ignore). Never ask for a test whose only purpose is to kill a mutant that does
+not change observable behavior.
 
 ---
 
