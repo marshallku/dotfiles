@@ -43,7 +43,7 @@ Rules:
   - The final commit ALWAYS goes through ~/save.sh, never raw git commit/push.
   - Only pause for the user at planning checkpoints; otherwise run to completion.
   - Long codex review/plan steps run foreground with an explicit timeout (600000ms); never Monitor-poll a local codex job.
-This mirrors /iterate. Opt-out: touch ~/.claude/state/contract-inject-disabled"
+Opt-out: touch ~/.claude/state/contract-inject-disabled"
 
 jq -n --arg ctx "$CONTRACT" '{
   hookSpecificOutput: {

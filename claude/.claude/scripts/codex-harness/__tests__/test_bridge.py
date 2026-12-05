@@ -141,8 +141,8 @@ class BridgeTests(unittest.TestCase):
         for _ in range(2):
             result = subprocess.run(command, env=self.env, text=True, capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
-        skill = self.home / ".agents/skills/iterate"
-        self.assertEqual(skill.resolve(), CLAUDE / "skills/iterate")
+        skill = self.home / ".agents/skills/cross-review"
+        self.assertEqual(skill.resolve(), CLAUDE / "skills/cross-review")
         skill.unlink()
         skill.mkdir()
         (skill / "SKILL.md").write_text("local version")

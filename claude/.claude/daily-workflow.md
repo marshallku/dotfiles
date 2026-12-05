@@ -55,7 +55,7 @@ claude --resume          # 이전 세션 자체를 이어서
 
 ### 커밋 전 리뷰 (cross-review 통합)
 
-커밋 전 리뷰는 `/cross-review`(codex 외부 리뷰)로 일원화됨. 별도 셀프 리뷰 스킵 — `/iterate` Step 5가 cross-review를 게이트로 강제한다.
+커밋 전 리뷰는 `/cross-review`(codex 외부 리뷰)로 일원화됨. 별도 셀프 리뷰 스킵 — 작업 단위 게이트(CLAUDE.md Autonomous loops)와 `pre-commit-gate`가 cross-review를 강제한다.
 
 - main 대비 diff를 CRITICAL → INFORMATIONAL 순으로 분석
 - SQL injection, race condition 등 보안 이슈 우선
@@ -88,7 +88,7 @@ claude --resume          # 이전 세션 자체를 이어서
 
 ## 프론트엔드 검증
 
-`/iterate` Step 3 e2e에 통합 — tabd(헤드리스 브라우저)로 dev 서버에 접속해 스크린샷을 뜨고 직접 분석:
+작업 단위 게이트의 e2e 단계에 통합 — tabd(헤드리스 브라우저)로 dev 서버에 접속해 스크린샷을 뜨고 직접 분석:
 - 레이아웃 깨짐, 텍스트 겹침, 빈 영역 체크
 - 콘솔 에러 확인
 - 필요 시 반응형 검증 (375/768/1440px)
@@ -109,7 +109,7 @@ tabd는 SSH 친화적 단일 Rust 바이너리(daemon-shared chromium) — 별�
 2. `commit-msg` hook이 AI 공동저자 트레일러 거부
 3. APPROVED 후 commit + push
 
-한 사이클을 통째로 돌리려면 `/iterate`(구현→테스트→e2e→빌드→cross-review→save.sh). PR이 필요하면 `~/save.sh` 후 `gh pr create`.
+여러 작업 단위를 이어서 돌리려면 `/goal`(구현→테스트→e2e→cross-review→save.sh 게이트가 자동 주입됨). PR이 필요하면 `~/save.sh` 후 `gh pr create`.
 
 ---
 
@@ -191,8 +191,8 @@ claude -p "TODO.md에 있는 작업들을 순서대로 구현해줘" \
 ### "프론트엔드 피처 개발"
 
 ```
-/iterate 새 대시보드 위젯 추가
-# 구현 → 유닛 → tabd e2e(스크린샷) → 빌드/린트 → cross-review → save.sh 자동
+/goal 새 대시보드 위젯 추가
+# plan → 구현 → 유닛 → tabd e2e(스크린샷) → cross-review → save.sh 게이트 자동 주입
 @security-reviewer    # 보안 민감 시 추가
 ```
 
@@ -238,7 +238,6 @@ claude -p "이 프로젝트의 테스트 커버리지를 80%로 올려줘" \
 
 | Skill | 명령 | 용도 |
 |-------|------|------|
-| iterate | `/iterate <작업>` | 한 사이클 게이트 (구현→테스트→e2e→빌드→cross-review→save.sh) |
 | debug | `/debug <증상>` | 구조화 디버깅 |
 | cross-review | `/cross-review` | Codex 외부 리뷰 루프 (VERDICT 게이트) |
 | codex-plan | `/codex-plan` | 구현 전 plan pressure-test (multi-round) |
@@ -247,7 +246,7 @@ claude -p "이 프로젝트의 테스트 커버리지를 80%로 올려줘" \
 | catchup | `/catchup` | 대화 기록 → ~/docs 정리 |
 | tabd | `/tabd` | 헤드리스 브라우저 자동화 |
 
-> `/ship`·`/review`·`/verify`·`/handoff`는 2026-06-01 제거 (자동화가 흡수). 커밋=`~/save.sh`+pre-commit-gate, 셀프리뷰=`/cross-review`, 시각검증=`/iterate` e2e(tabd), 핸드오프=`auto-handoff.sh` Stop hook.
+> `/ship`·`/review`·`/verify`·`/handoff`는 2026-06-01 제거 (자동화가 흡수). 커밋=`~/save.sh`+pre-commit-gate, 셀프리뷰=`/cross-review`, 시각검증=게이트 e2e 단계(tabd), 핸드오프=`auto-handoff.sh` Stop hook.
 
 ### Agents (4개, @로 호출)
 

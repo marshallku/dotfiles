@@ -16,8 +16,8 @@ as Codex's system instructions.
 
 ## Workflow
 
-Use the shared `iterate` skill for its implementation → tests → e2e → checks →
-cross-review → save.sh cycle. Before non-trivial planning, search `~/docs`
+Follow the per-work-unit gate in `~/.claude/CLAUDE.md`, section "Autonomous
+loops (`/goal`, `/loop`)", as written there. Before non-trivial planning, search `~/docs`
 using `dn search` / `dn related`; cite relevant prior context. Use `codex-plan`
 for plan pressure testing when appropriate. Explain any skipped verification.
 Complete a full `cross-review` before declaring an implementation unit done.

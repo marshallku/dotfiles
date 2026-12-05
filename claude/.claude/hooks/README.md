@@ -19,7 +19,7 @@ The full collaboration surface, mapped to where they belong in the workflow:
 | Plan validation before implementation | `/codex-plan` | foreground, read-only, **multi-round** | Same codex thread across rounds via `--continue`. Frames codex as adversarial planner, not implementer. |
 | Sub-task delegation | `/codex-delegate` | **background, write** | Codex actually edits files. Returns job id; check progress with `--status`/`--tail`/`--result`. |
 | Code review before commit | `/cross-review` | foreground, read-only, VERDICT loop | Runs while findings stay valid (safety limit 10), Fix-First triage. Hooks tied to exit code. |
-| Subagent wrapper | `@codex-reviewer` | — | For programmatic Agent() invocation inside other workflows like `/iterate`. |
+| Subagent wrapper | `@codex-reviewer` | — | For programmatic Agent() invocation inside other workflows. |
 | Direct script calls | `bash ~/.claude/scripts/codex-{ask,review,plan,delegate}.sh` | — | For scripting / CI / piping context via stdin. |
 
 All four user-facing skills (`/ask-codex`, `/codex-plan`, `/codex-delegate`, `/cross-review`) route through `~/.claude/scripts/codex-exec.sh`, a thin runner over `codex exec --json`. Its contract: **stdout = the final assistant message only** (safe to parse for `VERDICT:`), **stderr = rendered progress** (`🧵 thread` / `🟢 turn started` / `▶ command` / `✓ exit N` / `💬 message` / `🔵 turn completed`), so codex is not a black box. Exit codes: `0` ok · `2` error · `3` resume unavailable · `124` timeout.
@@ -390,13 +390,14 @@ User-invocable skills live at `~/dotfiles/claude/.claude/skills/<name>/SKILL.md`
 - `/codex-delegate` — delegate a sub-task to Codex (write-capable, background by default)
 - `/cross-review` — full cross-review loop with VERDICT gate (runs while findings stay valid; safety limit 10)
 - `/debug` — 5-phase structured debugging (3-strike + scope lock)
-- `/iterate` — one work-cycle gate (implement → unit test → e2e → build/lint/typecheck → cross-review → `~/save.sh`); pair with `/loop` to enforce the gate every cycle. Used 14 times on the work Mac between 2026-07 and 2026-11 (an earlier "invoked 0 times" note here was wrong). `contract-inject.sh` injects the same gate on every `/goal`·`/loop`; the skill remains the explicit form for a single ad-hoc task.
 
 - `/audit` — 프로젝트 갭 감사: 코드/문서/로드맵 병렬 탐색(Explore fan-out) → 미완성 구현·문서-실제 불일치·품질 갭을 P0/P1/P2 우선순위 리스트로 보고 (read-only; 수정은 후속 작업으로)
 
 (Other installed skills not in the codex set: `/debug`, `/catchup`, `/mentor`, `/tabd`, `/frontend-design`, `/dotfiles-drift`, `/probe-hooks`, `/find-skills`, `/slides`. See `~/dotfiles/claude/.claude/skills/`.)
 
-> Removed 2026-06-01: `/ship`, `/review`, `/verify`, `/handoff` — each was fully subsumed by automation. `/ship` → `~/save.sh` + `pre-commit-gate` (review) + autonomous-loop contract. `/review` (self-review) → `/cross-review` + the suppression rules folded into the Codex principles below. `/verify` → `/iterate` Step 3 e2e (tabd browser). `/handoff` → `auto-handoff.sh` Stop hook.
+> Removed 2026-06-01: `/ship`, `/review`, `/verify`, `/handoff` — each was fully subsumed by automation. `/ship` → `~/save.sh` + `pre-commit-gate` (review) + autonomous-loop contract. `/review` (self-review) → `/cross-review` + the suppression rules folded into the Codex principles below. `/verify` → the e2e step of the loop gate (tabd browser). `/handoff` → `auto-handoff.sh` Stop hook.
+>
+> Removed 2026-12-05: `/iterate`. 0 invocations in 60 days on the personal Mac (Claude and Codex) and outside the top 25 on the work Mac; the same gate lives in `CLAUDE.md` "Autonomous loops" and `contract-inject.sh` injects it on every `/goal`·`/loop`.
 
 ## Autonomous loop contract (`/goal`, `/loop`)
 
@@ -407,9 +408,8 @@ User-invocable skills live at `~/dotfiles/claude/.claude/skills/<name>/SKILL.md`
 1. One work-unit = one coherent change. Run the full gate **per unit**, not once at the very end.
 2. Skip a step only with a stated reason ("e2e skipped — library-internal change, unit tests suffice"). Never skip silently.
 3. The final commit always goes through `~/save.sh` (never raw `git commit`/`git push`). Stage deliberately first — `git add <paths>` for exactly the files this work-unit touched; save.sh commits the index only, so unrelated working-tree files no longer get swept in.
-4. This gate is exactly what `/iterate` encodes. Prefer **`/loop /iterate <task>`** when you want it mechanically enforced each cycle rather than relying on memory inside a free-form `/goal`.
-5. Only pause for the user at planning checkpoints; otherwise run to completion.
-6. Long codex review/plan steps in the loop follow the waiting rule above — foreground with `timeout: 600000`, never Monitor polling.
+4. Only pause for the user at planning checkpoints; otherwise run to completion.
+5. Long codex review/plan steps in the loop follow the waiting rule above — foreground with `timeout: 600000`, never Monitor polling.
 
 ## The rule (strong, manual fallback)
 
@@ -445,10 +445,10 @@ Do not call it for trivia you are 80%+ confident about — noise is worse than s
 
 ## Integration with existing workflows
 
-- **`/iterate`** — the one-cycle gate (implement → unit test → e2e → build/lint/typecheck → `/cross-review` → `~/save.sh`). This is where commit-time cross-review lives now that `/ship` is gone; commit always goes through `~/save.sh`, never raw git. See the autonomous-loop contract above.
+- **Per-unit gate** — the autonomous-loop contract above (implement → covering tests → e2e → `/cross-review` → `~/save.sh`) is where commit-time cross-review lives; commit always goes through `~/save.sh`, never raw git.
 - **`/codex-plan` before non-trivial implementation** — pair it with the existing `ExitPlanMode` checkpoint. After Claude writes a plan and before going wide on edits, run `/codex-plan --plan-file <path>` to pressure-test it. Cheaper than discovering plan flaws via `/cross-review` after the code is written.
 - **`/codex-delegate` for clean-cut sub-tasks** — when a piece of work is well-scoped (clear input, clear acceptance) and would burn Claude's context, delegate it. Always verify the diff afterwards; never trust codex's "I ran the tests" claim without checking.
 - **`@code-reviewer`** — Claude-based worktree reviewer (existing). Use together with `@codex-reviewer` for two independent perspectives on the same diff when the stakes are high (CodeX-Verify research shows 2-3 independent agents with different concerns beat single-agent review by ~40 percentage points).
 - **`/debug`** — 5-phase structured debugging. Invoke when `/ask-codex` alone is not enough and you want a scoped debugging session (3-strike rule + scope lock prevents flailing).
 - **Session handoff** — handled automatically by the `auto-handoff.sh` Stop hook (captures branch, recent commits, working-tree state to `~/.claude/handoffs/latest.md`). For a richer narrative handoff between major phases, just ask Claude to write one to that path.
-- **Frontend visual check** — fold into `/iterate` Step 3 e2e: drive the dev server with tabd, screenshot the changed UI, and inspect layout/console errors before declaring done.
+- **Frontend visual check** — fold into the gate's e2e step: drive the dev server with tabd, screenshot the changed UI, and inspect layout/console errors before declaring done.
