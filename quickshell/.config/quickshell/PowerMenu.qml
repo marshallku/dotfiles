@@ -9,7 +9,7 @@ import Quickshell.Wayland
 // hyprland.lua) on whichever monitor has focus at that moment.
 //
 // Keyboard: ←/→ or h/l to move, Enter/Space to pick, Esc/q to close, or the
-// the hint letter under an action (h/l are taken by navigation). Logout / reboot / windows / shutdown need a second press
+// the hint letter under an action (h/l are taken by navigation). Logout / reboot / shutdown need a second press
 // (the button turns red and says "again"); the arm resets on close.
 //
 // POWER_MENU_DRYRUN=1 in quickshell's environment logs the command instead of
@@ -20,24 +20,11 @@ Scope {
     property bool open: false
     property int selected: 0
     property int armed: -1
-    property bool windowsAvailable: false
 
     readonly property bool dryRun: Quickshell.env("POWER_MENU_DRYRUN") === "1"
     readonly property string hyprDo: Quickshell.env("HOME") + "/.config/hypr/scripts/hypr-do.sh"
 
-    readonly property var windowsAction: ({
-            key: "w",
-            label: "Windows",
-            icon: "󰖳",
-            confirm: true,
-            cmd: [Quickshell.env("HOME") + "/.config/hypr/scripts/reboot-to-windows.sh"]
-        })
-    readonly property var actions: windowsAvailable ? baseActions.slice(0, 4).concat([windowsAction], baseActions.slice(4)) : baseActions
-
-    // An armed index may now name a different action; confirmation must be for the action shown.
-    onActionsChanged: armed = -1
-
-    readonly property var baseActions: [
+    readonly property var actions: [
         {
             key: "k",
             label: "Lock",
@@ -79,7 +66,6 @@ Scope {
         selected = 0;
         armed = -1;
         open = true;
-        windowsProbe.running = true;
     }
 
     function hide() {
@@ -112,13 +98,6 @@ Scope {
                 return screens[i];
         }
         return screens.length > 0 ? screens[0] : null;
-    }
-
-    // Shows "Windows" only while the firmware has a Windows Boot Manager entry and the helper is installed.
-    Process {
-        id: windowsProbe
-        command: ["/usr/local/bin/efi-bootnext-windows", "--print"]
-        onExited: code => root.windowsAvailable = code === 0
     }
 
     IpcHandler {

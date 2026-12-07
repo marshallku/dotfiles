@@ -1,2 +1,0 @@
-# The trailing "" allows the command only with no arguments.
-%wheel ALL=(root) NOPASSWD: /usr/local/bin/efi-bootnext-windows ""
