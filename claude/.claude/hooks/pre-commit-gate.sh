@@ -191,6 +191,32 @@ fi
 REPO_HASH=$(repo_hash "$REPO_ROOT")
 DELEGATE_PENDING="$STATE_DIR/codex-delegate-pending-$REPO_HASH"
 
+# A staged .rs change needs `rust_lints.py check --cached` to have passed (0) or reported only what
+# this host cannot verify (2) on this exact HEAD/index pair. Any failure to read that state denies.
+rust_lints_satisfied() {
+    local repo="$1" status=0 tree base marker
+    git -C "$repo" diff --cached --quiet -- '*.rs' 2>/dev/null || status=$?
+    [ "$status" -eq 0 ] && return 0
+    [ "$status" -eq 1 ] || return 1
+    tree=$(review_index_tree "$repo") || return 1
+    base=$(review_head_tree "$repo") || return 1
+    marker="$STATE_DIR/rust-lints-$REPO_HASH-$tree.json"
+    [ -s "$marker" ] || return 1
+    jq -e --arg repo "$repo" --arg tree "$tree" --arg base "$base" \
+        '.version == 1 and .repo == $repo and .tree == $tree and .base == $base and (.result == 0 or .result == 2)' \
+        "$marker" >/dev/null 2>&1
+}
+
+if ! rust_lints_satisfied "$REPO_ROOT"; then
+    log "BLOCK: $CMD — staged Rust change in $REPO_ROOT has no passing rust_lints check"
+    RUST_MSG="[pre-commit-gate] The staged diff in $REPO_ROOT changes Rust code, and this exact HEAD/index pair has no passing personal-lint check.
+Run: (cd $REPO_ROOT && python3 ~/.claude/scripts/rust_lints.py check --cached)
+Fix each compile error and each lint hit on a staged line (or mark a deliberate one with #[expect(clippy::<lint>, reason = \"..\")]), re-stage, and rerun until it exits 0 or 2. Rules: ~/.claude/profile/110-rust-patterns.md"
+    hook_event pre-commit-gate deny reason=rust_lints repo="$REPO_ROOT"
+    jq -n --arg msg "$RUST_MSG" '{hookSpecificOutput:{hookEventName:"PreToolUse", permissionDecision:"deny", permissionDecisionReason:$msg}}'
+    exit 0
+fi
+
 # Approval is bound to the HEAD/index pair, so a review from any session counts.
 if review_approval_valid "$REPO_ROOT"; then
     if [ "$INTENT_SOFT_GATE" = "1" ] || [ -f "$INTENT_DISABLED" ]; then

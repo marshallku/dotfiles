@@ -179,7 +179,57 @@ case "$EXT" in
         # Count only file-prefixed diagnostics (`src/main.rs:1:27: error[E0308]: ...`), not
         # cargo's `error: could not compile ...` summary line.
         ERROR_RE=':[0-9]+:[0-9]+: error'
-        run_checker cargo check --message-format short
+        RUST_LINTS="$(cd "$(dirname "$0")" && pwd -P)/../scripts/rust_lints.py"
+        if [ -f "$RUST_LINTS" ] && command -v python3 >/dev/null 2>&1; then
+            # The script stops itself first, so its own kill of cargo's process group wins the race.
+            run_checker python3 "$RUST_LINTS" check --worktree "$FILE_PATH" --timeout "$((TIMEOUT_SECS > 5 ? TIMEOUT_SECS - 3 : TIMEOUT_SECS))"
+            LINT_REASON=$(grep -m1 -oE '^rust_lints: [a-z_]+' "$CHECK_OUT" 2>/dev/null | cut -d' ' -f2)
+            case "$RUN_STATUS" in
+                0)
+                    hook_event post-typecheck pass lang=rs root="$PROJECT_ROOT"
+                    clean
+                    ;;
+                1)
+                    ERRORS=$(grep -cE "$ERROR_RE" "$CHECK_OUT" 2>/dev/null)
+                    LINTS=$(grep -cE ':[0-9]+:[0-9]+: warning\[clippy::' "$CHECK_OUT" 2>/dev/null)
+                    if [ "${ERRORS:-0}" -eq 0 ] && [ "${LINTS:-0}" -eq 0 ]; then
+                        # Exit 1 with no finding lines is a crashed script (a Python traceback also exits 1).
+                        hook_event post-typecheck checker_error lang=rs status=1 reason=no_findings_parsed \
+                            root="$PROJECT_ROOT" head="$(head -c 300 "$CHECK_OUT" 2>/dev/null)"
+                        clean
+                    elif [ "${ERRORS:-0}" -eq 0 ]; then
+                        hook_event post-typecheck lint lang=rs findings="${LINTS:-0}" root="$PROJECT_ROOT"
+                        report "[post-typecheck] ${LINTS:-0} personal Rust lint hit(s) on lines you changed in $FILE_PATH (fix, or #[expect(clippy::<lint>, reason = \"..\")]; rules: ~/.claude/profile/110-rust-patterns.md):
+
+$(grep -E ':[0-9]+:[0-9]+: warning\[clippy::' "$CHECK_OUT" | head -5)"
+                    fi
+                    ;;
+                2)
+                    if [ "$LINT_REASON" = not_compiled ]; then
+                        hook_event post-typecheck skip lang=rs reason=not_compiled root="$PROJECT_ROOT" file="$FILE_PATH"
+                    else
+                        hook_log post-typecheck "rust_lints could not verify ($LINT_REASON) in $PROJECT_ROOT"
+                        hook_event post-typecheck checker_error lang=rs status=2 reason="${LINT_REASON:-unknown}" \
+                            root="$PROJECT_ROOT" head="$(head -c 300 "$CHECK_OUT" 2>/dev/null)"
+                    fi
+                    clean
+                    ;;
+                3)
+                    mkdir -p "$UNBUILDABLE_DIR" 2>/dev/null && [ -n "$UNBUILDABLE_KEY" ] \
+                        && printf '%s' "$UNBUILDABLE_KEY" >"$UNBUILDABLE_MARK" 2>/dev/null
+                    hook_log post-typecheck "host lacks system libs for $PROJECT_ROOT; skipping until Cargo.toml/lock change"
+                    hook_event post-typecheck skip lang=rs reason=host_unbuildable root="$PROJECT_ROOT"
+                    clean
+                    ;;
+                4)
+                    hook_event post-typecheck skip lang=rs reason=clippy_unavailable root="$PROJECT_ROOT"
+                    run_checker cargo check --message-format short
+                    ;;
+            esac
+        else
+            hook_event post-typecheck skip lang=rs reason=no_rust_lints root="$PROJECT_ROOT"
+            run_checker cargo check --message-format short
+        fi
         ;;
     go)
         [ -f "$PROJECT_ROOT/go.mod" ] || { hook_event post-typecheck skip lang=go reason=no_go_mod root="$PROJECT_ROOT"; clean; }

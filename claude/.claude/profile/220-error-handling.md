@@ -60,22 +60,23 @@ throw new Error("Descriptive message");
 - Logging (non-essential operations)
 - Errors very unlikely in production
 
-**This explains the `.ok()` pattern in Rust code** - non-critical operations can fail without stopping execution.
+Ignoring is a decision about *that* operation, stated where it happens — never a blanket habit. Writes,
+flushes and persisted data are never ignored.
 
 ## Rust Error Handling
 
 ```rust
-// Result types for fallible operations
-pub async fn fetch_data(url: &str) -> Result<Data, Error> {
-    let response = reqwest::get(url).await?;
-    let data = response.json().await?;
-    Ok(data)
+pub async fn fetch_data(url: &str) -> anyhow::Result<Data> {
+    let response = reqwest::get(url).await.context("failed to request data")?;
+    response.json().await.context("failed to decode data")
 }
 
-// Pragmatic .ok() for non-critical errors
-fs::create_dir_all(path).ok();
-fs::write(path, data).ok();
+#[expect(clippy::let_underscore_must_use, reason = "the UI may have closed; nothing to notify")]
+let _ = ui_tx.send(Event::Done);
 ```
+
+Full rules (anyhow vs typed errors, `Display`/`source`, axum, what may be discarded):
+`110-rust-patterns.md`.
 
 ---
 

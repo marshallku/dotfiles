@@ -1,6 +1,7 @@
 """Integration tests run real Git and hooks with an isolated HOME and a fake Codex CLI."""
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import tempfile
@@ -90,6 +91,7 @@ print(json.dumps({"type":"result", "subtype":"success", "session_id":session,
         coctl.chmod(0o755)
         self.env = dict(os.environ, HOME=str(self.home), PATH=f"{self.bin}:{os.environ['PATH']}",
                         PROMPT_CAPTURE=str(self.root / "prompt"))
+        self.env.pop("HARNESS_REQUIRED_REVIEWER", None)
         self.git("init", "-q", "-b", "main")
         self.git("config", "user.email", "test@example.invalid")
         self.git("config", "user.name", "Test")
@@ -409,6 +411,23 @@ print(json.dumps({"type":"result", "subtype":"success", "session_id":session,
         self.assertTrue(self.denied(self.gate()))
         self.git("rm", "-q", "--cached", ".claude/settings.json")
         self.write(".reviewignore", "*\n")
+        self.assertTrue(self.denied(self.gate()))
+
+    @unittest.skipUnless(shutil.which("cargo"), "cargo is not installed")
+    def test_reviewed_rust_change_also_needs_a_passing_lint_check_on_this_index(self):
+        self.env["CARGO_TARGET_DIR"] = str(self.root / "target")
+        self.write("Cargo.toml", '[package]\nname = "c"\nversion = "0.1.0"\nedition = "2021"\n')
+        self.write("src/main.rs", "fn main() {}\n")
+        lints = lambda: self.run_cmd(["python3", str(ROOT / "scripts/rust_lints.py"), "check", "--cached"],
+                                     timeout=600)
+        self.review("--session", "s1")
+        self.assertTrue(self.denied(self.gate()))
+        self.assertEqual(lints().returncode, 0)
+        self.assertEqual(self.gate(), {})
+
+        self.write("src/main.rs", 'fn main() {\n    let n: Option<u8> = None;\n    n.unwrap();\n}\n')
+        self.review("--session", "s1")
+        self.assertEqual(lints().returncode, 1)
         self.assertTrue(self.denied(self.gate()))
 
     def test_documentation_skips_but_single_line_code_does_not(self):

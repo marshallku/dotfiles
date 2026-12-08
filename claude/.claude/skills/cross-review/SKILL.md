@@ -76,6 +76,26 @@ foreground, 보통 수 초. 네 가지를 낸다(exit 1): 추가했는데 다른
 exit 2(git grep 실패·시간 초과)는 보고하고 리뷰를 이어간다. 권고 단계라 승인과는 무관하고, 리뷰
 라운드마다 다시 돌리지 않는다.
 
+## Rust lint (첫 리뷰 전, 스테이징한 .rs가 있을 때)
+
+개인 lint 묶음(`scripts/rust-lints/lints.toml`)을 index 사본에 돌려 컴파일 에러와 스테이징한 줄의 lint를 본다:
+
+```bash
+python3 ~/.claude/scripts/rust_lints.py check --cached
+```
+
+foreground, `timeout: 600000`. 변경된 패키지마다 `cargo clippy --all-targets`를 실제 target 디렉터리로 돌리고,
+결과를 이 HEAD/index 쌍에 기록한다. **pre-commit-gate는 .rs가 스테이징된 커밋을 이 기록이 0이나 2일 때만 통과시킨다.**
+
+- exit 1: 컴파일 에러(어느 파일이든)와 스테이징한 줄의 lint를 고친다. 의도한 경우만
+  `#[expect(clippy::<lint>, reason = "..")]`로 이유를 남긴다. `Could not check`(타임아웃, cargo 실패, clippy 없음)는
+  원인을 고친다. 다시 `git add` 하고 exit 0이나 2가 될 때까지 돌린다.
+- exit 2: 이 호스트에서 확인할 수 없는 것만 남았다(`Not verified on this host`: 컴파일되지 않는 cfg 파일, 시스템
+  라이브러리가 없는 -sys 패키지). brief에 한 줄씩 남기고 리뷰를 이어간다.
+- `Added allow()` 목록은 권고다. `allow` 대신 이유를 남긴 `expect`로 바꾸거나 brief에 이유를 남긴다.
+
+규칙과 근거는 `~/.claude/profile/110-rust-patterns.md`. mutate_changed와 동시에 돌리지 않는다. index를 바꾸면 다시 돌린다.
+
 ## 첫 리뷰
 
 구현 주체에 따라 리뷰어를 **명시적으로** 선택한다:

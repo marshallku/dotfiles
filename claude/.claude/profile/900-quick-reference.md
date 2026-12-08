@@ -65,8 +65,8 @@ items.map(x => transform(x))
 ### Rust
 
 ```rust
-// Error handling
-let result = operation().map_err(|e| e.to_string())?;
+// Error handling: context, not strings; no unwrap outside tests (110-rust-patterns.md)
+let result = operation().context("failed to run operation")?;
 
 // Early returns
 if !valid {

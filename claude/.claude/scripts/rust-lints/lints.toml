@@ -1,0 +1,17 @@
+# The personal Rust lint set. rust_lints.py passes each entry to `cargo clippy` as `-W clippy::<name>`
+# and reports hits only on lines the current change adds; `rust_lints.py template` turns this table
+# into a repository's [workspace.lints.clippy]. Each entry cites the incidents behind it.
+[lints.clippy]
+# gitgarden: 16 panic fixes on API/user data; Cloudflare 2025-11-18 outage. `expect` stays allowed
+# for invariants, with a message saying why it cannot fail.
+unwrap_used = "warn"
+# Review findings on byte slicing of unvalidated text; RUSTSEC-2026-0199, RUSTSEC-2022-0031.
+string_slice = "warn"
+# Retry-After cast to i64 went negative and bypassed backoff; RUSTSEC-2024-0365 (diesel/sqlx).
+cast_possible_truncation = "warn"
+cast_sign_loss = "warn"
+cast_possible_wrap = "warn"
+# Cloudflare hyper bug: `let _ = poll_flush(..)` dropped Pending and truncated bodies.
+let_underscore_must_use = "warn"
+# `x.ok();` is the same discard written so let_underscore_must_use cannot see it.
+unused_result_ok = "warn"

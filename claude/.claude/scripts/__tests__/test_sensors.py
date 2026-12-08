@@ -113,6 +113,40 @@ echo "{TS_ERROR}"; exit 2
         self.assertEqual(self.hook("post-typecheck.sh", {"tool_input": {"file_path": str(self.repo / "src/a.ts")}}), {})
         self.assertEqual(self.events("post-typecheck")[-1]["reason"], "no_local_tsc")
 
+    def test_rust_edit_outcome_per_cargo_behaviour(self):
+        crate = self.repo / "rs"
+        (crate / "src").mkdir(parents=True)
+        (crate / "Cargo.toml").write_text('[package]\nname = "rs"\nversion = "0.1.0"\n')
+        lint = json.dumps({"reason": "compiler-message", "message": {
+            "level": "warning", "code": {"code": "clippy::unwrap_used"}, "message": "used `unwrap()`",
+            "spans": [{"is_primary": True, "file_name": "src/lib.rs", "line_start": 1, "column_start": 5}]}})
+        locate = f'[ "$1" = locate-project ] && {{ echo "{crate}/Cargo.toml"; exit 0; }}\n'
+        cases = [
+            ("lint hit on a changed line", locate + f"echo '{lint}'\n",
+             "lint", "clippy::unwrap_used", False),
+            ("clippy unavailable falls back to cargo check",
+             '[ "$1 $2" = "clippy --version" ] && exit 101\n'
+             '[ "$1" = check ] && { echo "src/lib.rs:1:5: error[E0308]: mismatched types"; exit 101; }\n',
+             "fail", "error[E0308]", False),
+            ("missing system library", locate + '[ "$1 $2" = "clippy --version" ] && exit 0\n'
+             'echo "error: failed to run custom build command for \\`glib-sys v0.20.0\\`" >&2\n'
+             'echo "The system library glib-2.0 required by crate glib-sys was not found (pkg-config)" >&2\n'
+             "exit 101\n",
+             "skip", None, True),
+        ]
+        for name, cargo, event, context, unbuildable in cases:
+            with self.subTest(name):
+                (crate / "src/lib.rs").write_text("fn f() { None::<u8>.unwrap(); }\n")
+                self.script(self.bin / "cargo", cargo)
+                out = self.hook("post-typecheck.sh", {"tool_input": {"file_path": str(crate / "src/lib.rs")}})
+                self.assertEqual(self.events("post-typecheck")[-1]["event"], event)
+                if context:
+                    self.assertIn(context, out["hookSpecificOutput"]["additionalContext"])
+                else:
+                    self.assertEqual(out, {})
+                marks = self.home / ".claude/state/post-typecheck-unbuildable"
+                self.assertEqual(marks.is_dir() and any(marks.iterdir()), unbuildable)
+
     def test_unchecked_edits_leave_one_heartbeat_a_day(self):
         for _ in range(3):
             self.hook("post-typecheck.sh", {"tool_input": {"file_path": str(self.repo / "README.md")}})
