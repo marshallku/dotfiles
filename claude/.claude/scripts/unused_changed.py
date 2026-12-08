@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _staged_diff import DIFF_ARGS, parse_diff  # noqa: E402
 from mutate_changed import (  # noqa: E402
     HASH_COMMENT_EXTENSIONS,
     TEST_PATH,
@@ -145,7 +146,6 @@ DEFINITION_KEYWORD = (
 MORE_TEST_PATH = re.compile(
     r"(^|/)src/\w*[Tt]est\w*/|(^|/)(e2e|__mocks__|mocks?)/|(Test|Tests|Spec)\.(kt|kts|java)$|\.stories\.[jt]sx?$"
 )
-HUNK = re.compile(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
 class CheckError(Exception):
@@ -237,33 +237,8 @@ def rust_trait_impl_lines(lines: list[str]) -> set[int]:
 
 def staged_diff(root: Path) -> tuple[dict[str, list[int]], list[tuple[str, int, str]]]:
     """Added line numbers per path, and (path, HEAD line number, text) of every deleted line."""
-    diff = git(root, "diff", "--cached", "-U0", "--no-color", "--no-ext-diff", "--src-prefix=a/",
-               "--dst-prefix=b/", "--inter-hunk-context=0")
-    added: dict[str, list[int]] = {}
-    deleted: list[tuple[str, int, str]] = []
-    old_path = new_path = None
-    lineno = old_lineno = old_left = new_left = 0
-    for raw in diff.splitlines():
-        if old_left or new_left:
-            if raw.startswith("+"):
-                if new_path:
-                    added.setdefault(new_path, []).append(lineno)
-                lineno += 1
-                new_left -= 1
-            elif raw.startswith("-"):
-                if old_path:
-                    deleted.append((old_path, old_lineno, raw[1:]))
-                old_lineno += 1
-                old_left -= 1
-            continue
-        if raw.startswith("--- "):
-            old_path = raw[6:].rstrip("\t") if raw.startswith("--- a/") else None
-        elif raw.startswith("+++ "):
-            new_path = raw[6:].rstrip("\t") if raw.startswith("+++ b/") else None
-        elif hunk := HUNK.match(raw):
-            old_lineno, old_left = int(hunk.group(1)), int(hunk.group(2) or "1")
-            lineno, new_left = int(hunk.group(3)), int(hunk.group(4) or "1")
-    return added, deleted
+    diff = parse_diff(git(root, *DIFF_ARGS, "--cached"))
+    return diff.added, diff.deleted
 
 
 def index_lines(root: Path, path: str) -> list[str]:

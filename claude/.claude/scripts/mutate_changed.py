@@ -32,6 +32,9 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _staged_diff import DIFF_ARGS, GIT_CONFIG, parse_diff  # noqa: E402
+
 CODE_EXTENSIONS = {
     ".rs", ".go", ".swift", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py", ".sh", ".kt", ".java",
     ".c", ".h", ".cc", ".cpp", ".hpp", ".cs",
@@ -112,21 +115,7 @@ def backup_dir(root: Path) -> Path:
 
 
 def staged_added_lines(root: Path) -> dict[str, list[int]]:
-    diff = git(
-        root, "diff", "--cached", "-U0", "--no-color", "--no-ext-diff", "--diff-filter=AM",
-        "--src-prefix=a/", "--dst-prefix=b/", "--inter-hunk-context=0",
-    ).stdout
-    added: dict[str, list[int]] = {}
-    path = None
-    for raw in diff.splitlines():
-        if raw.startswith("+++ "):
-            path = raw[6:] if raw.startswith("+++ b/") else None
-            continue
-        hunk = re.match(r"@@ -\S+ \+(\d+)(?:,(\d+))? @@", raw)
-        if hunk and path:
-            start, count = int(hunk.group(1)), int(hunk.group(2) or "1")
-            added.setdefault(path, []).extend(range(start, start + count))
-    return added
+    return parse_diff(git(root, *GIT_CONFIG, *DIFF_ARGS, "--cached", "--diff-filter=AM").stdout).added
 
 
 def is_production_code(path: str) -> bool:
