@@ -2,14 +2,22 @@ import QtQuick
 import Quickshell
 import Quickshell.Hyprland
 
-// Every workspace on every bar, the active one underlined.
+// Workspaces 1–10, plus any higher ones that exist, on every bar.
 // "Active" means shown on this bar's monitor, so each monitor marks its own.
 Rectangle {
     id: root
 
     required property var screen
     readonly property HyprlandMonitor monitor: Hyprland.monitorFor(screen)
-    readonly property var ordered: Hyprland.workspaces.values.filter(ws => ws.id > 0).sort((a, b) => a.id - b.id)
+    readonly property int fixedCount: 10
+    readonly property var byId: Theme.index(Hyprland.workspaces.values, "id")
+    readonly property var ids: {
+        const fixed = Array.from({
+            length: fixedCount
+        }, (_, i) => i + 1);
+        const extra = Object.keys(byId).map(Number).filter(id => id > fixedCount);
+        return fixed.concat(extra.sort((a, b) => a - b));
+    }
 
     implicitWidth: row.implicitWidth + 12
     implicitHeight: 28
@@ -38,16 +46,19 @@ Rectangle {
         spacing: 4
 
         Repeater {
-            model: root.ordered
+            model: ScriptModel {
+                values: root.ids
+            }
 
             Rectangle {
                 id: button
 
-                required property HyprlandWorkspace modelData
-                readonly property bool active: root.monitor !== null && root.monitor.activeWorkspace === modelData
-                readonly property bool urgent: modelData.urgent
+                required property int modelData
+                readonly property HyprlandWorkspace workspace: root.byId[modelData] ?? null
+                readonly property bool active: workspace !== null && root.monitor !== null && root.monitor.activeWorkspace === workspace
+                readonly property bool urgent: workspace !== null && workspace.urgent
 
-                implicitWidth: label.implicitWidth + 16
+                implicitWidth: label.implicitWidth + 12
                 implicitHeight: label.implicitHeight + 4
                 radius: 0
                 color: urgent ? Qt.rgba(224 / 255, 108 / 255, 117 / 255, 0.15) : area.containsMouse ? Qt.rgba(1, 1, 1, 0.05) : "transparent"
@@ -61,8 +72,8 @@ Rectangle {
                 Text {
                     id: label
                     anchors.centerIn: parent
-                    text: button.modelData.id
-                    color: button.urgent ? "#e06c75" : button.active ? "#a8fff0" : area.containsMouse ? "#e2e0f0" : "#8885a5"
+                    text: button.modelData
+                    color: button.urgent ? "#e06c75" : button.active ? "#a8fff0" : area.containsMouse ? "#e2e0f0" : button.workspace ? "#b8b5d0" : "#585b70"
                     font.family: Theme.mono
                     font.pixelSize: 12
 
@@ -86,7 +97,7 @@ Rectangle {
                     id: area
                     anchors.fill: parent
                     hoverEnabled: true
-                    onClicked: BarData.focusWorkspace(button.modelData.id)
+                    onClicked: BarData.focusWorkspace(button.modelData)
                 }
             }
         }
