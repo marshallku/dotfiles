@@ -19,10 +19,6 @@ Singleton {
         script: "server_health.sh"
         interval: 30000
     }
-    readonly property Feed grafana: Feed {
-        script: "grafana_status.sh"
-        interval: 60000
-    }
     readonly property Feed ytmusic: Feed {
         script: "ytmusic_status.sh"
         interval: 2000
@@ -62,7 +58,6 @@ Singleton {
 
     readonly property var feeds: ({
             serverHealth,
-            grafana,
             ytmusic,
             uptime,
             obs,

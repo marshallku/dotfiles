@@ -53,17 +53,6 @@ PanelWindow {
                     unhealthy: "#f38ba8"
                 })
         }
-        FeedPill {
-            feed: BarData.grafana
-            base: "#c793fa"
-            classColors: ({
-                    error: "#c49deb"
-                })
-            onClicked: button => {
-                if (button === Qt.LeftButton)
-                    BarData.exec(BarData.scripts + "/grafana_status.sh --open");
-            }
-        }
         Workspaces {
             screen: bar.modelData
         }
@@ -90,13 +79,9 @@ PanelWindow {
         anchors.centerIn: parent
         spacing: 4
 
-        FeedPill {
-            feed: BarData.uptime
-            base: "#8bd5ca"
-        }
         BarPill {
             text: "󰥔  " + Qt.formatDateTime(clock.date, "MM/dd  HH:mm")
-            tooltip: Qt.locale("en_US").toString(clock.date, "yyyy-MM-dd dddd")
+            tooltip: Qt.locale("en_US").toString(clock.date, "yyyy-MM-dd dddd") + (BarData.uptime.tooltip ? "\n" + BarData.uptime.tooltip : "")
             textColor: "#98c379"
             bold: true
             onClicked: button => {
@@ -251,8 +236,8 @@ PanelWindow {
             readonly property string down: BarData.formatBits(BarData.netRxBps)
             readonly property string up: BarData.formatBits(BarData.netTxBps)
 
-            text: !BarData.netIface ? "󰤮  Offline" : (BarData.netWifi ? "󰤨" : "󰛳") + "  " + down + " ↓ " + up + " ↑"
-            tooltip: !BarData.netIface ? "" : BarData.netWifi ? (BarData.netSsid || BarData.netIface) + "\nIP: " + BarData.netIp : BarData.netIface + "\nIP: " + BarData.netIp + "\nDown: " + down + "   Up: " + up
+            text: !BarData.netIface ? "󰤮  Offline" : BarData.netWifi ? "󰤨" : "󰛳"
+            tooltip: !BarData.netIface ? "" : (BarData.netWifi && BarData.netSsid || BarData.netIface) + "\nIP: " + BarData.netIp + "\nDown: " + down + "   Up: " + up
             textColor: BarData.netIface ? "#7dc4e4" : "#f38ba8"
         }
         BarPill {

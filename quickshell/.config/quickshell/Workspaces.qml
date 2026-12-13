@@ -2,7 +2,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Hyprland
 
-// Every workspace on every bar, "<id> <icon>" each.
+// Every workspace on every bar, the active one underlined.
 // "Active" means shown on this bar's monitor, so each monitor marks its own.
 Rectangle {
     id: root
@@ -61,9 +61,8 @@ Rectangle {
                 Text {
                     id: label
                     anchors.centerIn: parent
-                    // nf-md alert_circle / circle_slice_8 / circle_outline
-                    text: button.modelData.id + " " + (button.urgent ? "󰀨" : button.active ? "󰮯" : "󰧞")
-                    color: area.containsMouse ? "#a6a6a6" : button.urgent ? "#e06c75" : button.active ? "#a8fff0" : "#e5c07b"
+                    text: button.modelData.id
+                    color: button.urgent ? "#e06c75" : button.active ? "#a8fff0" : area.containsMouse ? "#e2e0f0" : "#8885a5"
                     font.family: Theme.mono
                     font.pixelSize: 12
 
@@ -72,6 +71,15 @@ Rectangle {
                             duration: 200
                         }
                     }
+                }
+
+                Rectangle {
+                    anchors.bottom: parent.bottom
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: label.implicitWidth + 6
+                    height: 2
+                    color: label.color
+                    visible: button.active || button.urgent
                 }
 
                 MouseArea {

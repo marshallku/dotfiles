@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Desktop widget collector: homelab health in detail — what the bar squeezes
-# into three pills (server_health / grafana / tailscale).
+# into two pills (server_health / tailscale).
 #
 #   servers   : HTTP status + latency per server. The list is shared with
 #               the bar via scripts/bar/servers.conf.
 #   nodes     : per-node CPU / MEM / root-disk / uptime from Prometheus via the
-#               Grafana datasource proxy. Same config + auth handling as
-#               the bar's grafana_status.sh.
+#               Grafana datasource proxy, configured in
+#               ~/.config/grafana-homelab/config (chmod 600: GRAFANA_URL,
+#               GRAFANA_API_KEY, DATASOURCE_UID).
 #   tailscale : backend state + every peer with online flag.
 #
 # Sections run concurrently and fail independently ({ok:false, error}); the
