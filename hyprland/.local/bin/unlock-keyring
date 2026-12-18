@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Over SSH: ssh -t <host> .local/bin/unlock-keyring
+exec "$HOME/.config/hypr/scripts/unlock-keyring.py" --ask-password

@@ -43,6 +43,7 @@ case "${1:-}" in
         systemctl --user stop hypridle-locked.service
         "$scripts/hypr-do.sh" dpms on || printf 'Unable to wake displays\n' >&2
         presence active
+        "$scripts/unlock-keyring.py" || printf 'Unable to unlock the default keyring\n' >&2
         ;;
     resumed)
         if ! pidof hyprlock >/dev/null; then

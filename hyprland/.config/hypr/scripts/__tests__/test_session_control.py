@@ -36,7 +36,8 @@ fi
         pidof.write_text('#!/bin/bash\n[[ "$TEST_LOCKED" == "1" ]]\n')
         pidof.chmod(0o755)
         self.env = dict(os.environ, HOME=str(self.root), XDG_RUNTIME_DIR=str(self.root),
-                        PATH=str(self.bin) + ":" + os.environ["PATH"], TEST_LOG=str(self.log), TEST_LOCKED="0")
+                        PATH=str(self.bin) + ":" + os.environ["PATH"], TEST_LOG=str(self.log), TEST_LOCKED="0",
+                        DBUS_SESSION_BUS_ADDRESS=f"unix:path={self.root}/no-bus")
 
     def invoke(self, command):
         subprocess.run([str(SCRIPT), command], env=self.env, check=True, capture_output=True)

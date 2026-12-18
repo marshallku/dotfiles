@@ -119,6 +119,10 @@ timeouts remain 5 minutes for away, 30 minutes for display power and 35 minutes
 for automatic locking. Lock-screen presence changes follow actual compositor
 lock/unlock events rather than keystrokes on the password prompt.
 
+Unlocking the screen also unlocks the default keyring, using the password the login
+keyring keeps for it. After a remote wake, with the screen still locked, unlock both
+with a typed password: `ssh -t <host> .local/bin/unlock-keyring`.
+
 Notifications keep dunst's existing popups/actions. The sidebar shows up to 100
 dismissed notifications, can show one again or remove it, and toggles Do not
 disturb. Notifications still on screen are counted; queued notifications are
