@@ -160,7 +160,9 @@ Singleton {
 
     // ---- Audio -------------------------------------------------------------
 
-    readonly property PwNode sink: Pipewire.defaultAudioSink
+    // When quickshell starts alongside WirePlumber at login it can miss the
+    // default.audio.sink update, leaving defaultAudioSink null for the session.
+    readonly property PwNode sink: Pipewire.defaultAudioSink ?? Pipewire.preferredDefaultAudioSink
 
     PwObjectTracker {
         objects: [root.sink]
