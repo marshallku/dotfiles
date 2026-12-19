@@ -79,11 +79,6 @@ hl.on("hyprland.start", function()
 	-- Ensure the wallpaper symlink resolves before hyprpaper reads it (fresh stow).
 	hl.exec_cmd(scripts .. "/wallpaper.sh ensure && hyprpaper")
 	hl.exec_cmd("fcitx5")
-	-- copad GUI — keeps a registered GUI client attached to copadd at all
-	-- times, so remote control via web-bridge (Slice 3+) can reach
-	-- terminal.*/tab.list/session.list GUI-owned methods after WOL+SSH wake.
-	-- Use the home-relative wrapper; Kitty provides a terminal on fresh machines.
-	hl.exec_cmd(terminal)
 end)
 
 -- Surface a missing monitors_local.lua once the compositor is up, so the
@@ -104,9 +99,9 @@ end
 
 -- See https://wiki.hypr.land/Configuring/Advanced-and-Cool/Environment-variables/
 
-hl.env("XCURSOR_THEME", "mario-gant")
-hl.env("XCURSOR_SIZE", "32")
-hl.env("HYPRCURSOR_SIZE", "32")
+hl.env("XCURSOR_THEME", "Bibata-Modern-Classic")
+hl.env("XCURSOR_SIZE", "28")
+hl.env("HYPRCURSOR_SIZE", "28")
 
 -- Font rendering for XWayland apps (like Cursor IDE)
 -- NOTE: the hyprlang config wrote this value with literal double quotes
