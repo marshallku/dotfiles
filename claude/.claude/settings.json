@@ -267,5 +267,6 @@
   "skipDangerousModePermissionPrompt": true,
   "switchModelsOnFlag": false,
   "inputNeededNotifEnabled": true,
-  "agentPushNotifEnabled": true
+  "agentPushNotifEnabled": true,
+  "autoUpdatesChannel": "latest"
 }
