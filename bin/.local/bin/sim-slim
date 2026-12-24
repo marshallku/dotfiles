@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""Boot an iOS simulator headless with the daemons our apps don't use switched off.
+
+    sim-slim <udid> [--with widgets,icloud] [--no-boot]
+    sim-slim <udid> --stock
+
+Push, calendar, reminders, contacts, photos, HealthKit, StoreKit, universal links, App Intents and
+WebKit keep working. The simulator must be shut down. Overrides survive `simctl erase`, not
+`simctl clone`. Exits 1 when the simulator didn't take the overrides.
+"""
+
+import argparse
+import json
+import os
+import plistlib
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+PREFIX = "com.apple."
+
+# Labels from MobAI-App/simslim (MIT), less the ones our apps need.
+SLIMMED = set(
+    """
+    ClipServices.clipserviced FamilyControlsAgent GameController.gamecontrollerd MapKit.SnapshotService
+    Maps.geocorrectiond Maps.mapspushd Maps.mapssyncd PosterBoard RemoteManagementAgent Safari.History
+    Safari.SafeBrowsing.Service Safari.passwordbreachd SafariBookmarksSyncAgent ScreenTimeAgent
+    ScreenTimeSettingsAgent SecureBackupDaemon StatusKitAgent TrustedPeersHelper UsageTrackingAgent
+    WebBookmarks.webbookmarksd accessibility.axassetsd activityawardsd activitysharingd akd announced
+    ap.adprivacyd ap.promotedcontentd appleaccountd appleaccounttransparencyd appleidsetupd appstorecomponentsd
+    appstored askpermissiond asktod assetsd.nebulad assetsubscriptiond assistant_cdmd assistant_service avatarsd
+    bird businessservicesd carkitd cdpd chronod ckdiscretionaryd cloudd cloudphotod cloudsettingssyncagent
+    communicationtrustd companiond contacts.postersyncd coreidvd corespotlightservice countryd
+    dataaccess.dataaccessd deviceaccessd devicecheckd diagnosticextensionsd email.maild exchangesyncd
+    facetimemessagestored familycircled familynotification feedbackd financed findmy.findmylocated finhealthd
+    fitcore fitcore.session fitnesscoachingd fitnessintelligenced followupd gamesaved generativeexperiencesd
+    geoanalyticsd healthappd healthcontentd healtheventsd healthrecordsd homed homeeventsd icloudmailagent
+    icloudsubscriptionoptimizerd identityservicesd ids_simd imautomatichistorydeletionagent
+    imcore.imtransferagent imdpersistence.IMDPersistenceAgent ind intelligencecontextd intelligenceflowd
+    intelligenceplatformd intelligencetasksd itunescloudd jetpackassetd knowledgeconstructiond liveactivitiesd
+    managedassetsd managedconfiguration.passcodenagd maps.destinationd mediaanalysisd mediaanalysisd.service
+    mediastream.mstreamd merchantd mlhostd mlruntimed modelcatalogd modelmanagerd musicd naturallanguaged navd
+    newsd parsec-fbf parsecd passd peopled photoanalysisd photosface proactiveeventtrackerd
+    protectedcloudstorage.protectedcloudkeysyncing purplebuddy.budd rapportd remotemanagementd replicatord
+    rtcreportingd safarifetcherd searchd searchtoold securityuploadd siri.acousticsignature siri.context.service
+    siriinferenced siriknowledged sirittsd sociallayerd sosd speechmodeltrainingd spotlightknowledged
+    spotlightknowledged.updater stickersd storagedatad suggestd syncdefaultsd telephonyutilities.callservicesd
+    textunderstandingd tipsd triald tvremoted videosubscriptionsd voicebankingd voiced wcd weatherd
+    webkit.adattributiond webkit.webpushd webprivacyd
+    """.split()
+)
+
+FEATURES = {
+    "widgets": {"chronod", "liveactivitiesd", "navd", "PosterBoard"},
+    "icloud": {"appleaccountd", "akd", "cloudd", "bird", "cdpd", "syncdefaultsd", "protectedcloudstorage.protectedcloudkeysyncing"},
+    "search": {"searchd", "searchtoold", "corespotlightservice"},
+    "watch": {"companiond", "rapportd", "wcd", "identityservicesd", "ids_simd"},
+}
+
+
+def simctl(*args):
+    result = subprocess.run(["xcrun", "simctl", *args], capture_output=True, text=True)
+    if result.returncode:
+        sys.exit(f"sim-slim: simctl {args[0]}: {result.stderr.strip()}")
+    return result.stdout
+
+
+def device_state(udid):
+    for runtime, devices in json.loads(simctl("list", "devices", "-j"))["devices"].items():
+        for device in devices:
+            if device["udid"] == udid:
+                if ".iOS-" not in runtime:
+                    sys.exit(f"sim-slim: {udid} is not an iOS simulator; boot it stock (SIM_STOCK=1 xcrun simctl boot)")
+                return device["state"]
+    sys.exit(f"sim-slim: no simulator {udid}")
+
+
+def write_overrides(udid, disabled):
+    # launchd_sim runs on the host and reads this file only when the simulator boots. It keeps
+    # entries of its own there, so ours are merged in.
+    store = Path(f"/private/var/tmp/com.apple.CoreSimulator.SimDevice.{udid}/disabled.plist")
+    store.parent.mkdir(mode=0o700, exist_ok=True)
+    entries = plistlib.loads(store.read_bytes()) if store.exists() else {}
+    entries.update({PREFIX + label: label in disabled for label in SLIMMED})
+    with tempfile.NamedTemporaryFile(dir=store.parent, delete=False) as temp:
+        plistlib.dump(entries, temp)
+    os.replace(temp.name, store)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("udid")
+    parser.add_argument("--with", dest="features", default="", help=f"also keep: {', '.join(FEATURES)}")
+    parser.add_argument("--stock", action="store_true", help="switch everything back on")
+    parser.add_argument("--no-boot", action="store_true", help="leave the simulator shut down")
+    args = parser.parse_args()
+
+    wanted = {name for name in args.features.split(",") if name}
+    if unknown := wanted - FEATURES.keys():
+        parser.error(f"unknown feature: {', '.join(sorted(unknown))}")
+    if (state := device_state(args.udid)) != "Shutdown":
+        sys.exit(f"sim-slim: {args.udid} is {state}; shut it down first")
+
+    disabled = set() if args.stock else SLIMMED.difference(*(FEATURES[name] for name in wanted))
+    write_overrides(args.udid, disabled)
+    if args.no_boot:
+        return
+
+    simctl("boot", args.udid)
+    simctl("bootstatus", args.udid)
+    listing = simctl("spawn", args.udid, "launchctl", "print-disabled", "system")
+    active = set(re.findall(r'"com\.apple\.(\S+)" => (?:disabled|true)', listing))
+    if active & SLIMMED != disabled:
+        sys.exit(f"sim-slim: {len((active & SLIMMED) ^ disabled)} overrides didn't apply")
+    print(f"{args.udid}: booted, {len(disabled)} daemons off")
+
+
+if __name__ == "__main__":
+    main()

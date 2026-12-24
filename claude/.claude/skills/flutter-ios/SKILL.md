@@ -83,7 +83,7 @@ flutter build ios --simulator --debug        # → build/ios/iphonesimulator/Run
 
 ```bash
 SIM=$(xcrun simctl list devices available | grep -m1 iPhone | grep -oE '[0-9A-F-]{36}')
-xcrun simctl boot "$SIM" 2>/dev/null || true
+xcrun simctl list devices booted | grep -q "$SIM" || ~/.local/bin/sim-slim "$SIM"   # 위젯·iCloud 등이 필요하면 --with
 open -a Simulator                            # 창 띄우기(합성 탭엔 필요)
 # ✅ flutter run이 디버거를 붙여 렌더시킴. background로 유지.
 cd "$APP" && flutter run -d "$SIM" --debug   # "A Dart VM Service ... is available at" = 렌더 완료
