@@ -123,6 +123,16 @@ Codex, typed prompts only, with the resume command) instead of writing a transcr
 - Edit files with Edit/Write. Bash heredoc/sed edits reach the type checker and the
   verification gate, but `protect-secrets` and `freeze` only see Edit/Write.
 
+### Worktrees
+
+- Make one with `python3 ~/.claude/scripts/worktrees.py new <branch> [--repo DIR]`: it clones the
+  main checkout's `target/` and npm `node_modules/` copy-on-write. Never point two worktrees at one
+  `CARGO_TARGET_DIR` or `build-dir`: cargo runs the other one's code.
+- Whoever made it removes it once its work has landed, dirty or not: `worktrees.py done <path>`
+  (uncommitted work is kept in `refs/worktree-attic/`). A daily job removes the ones left idle;
+  `git worktree lock` keeps one that must wait.
+- Prefer pnpm in new JS projects: npm copies every package into every checkout.
+
 ### Writing hooks
 
 - PreToolUse decisions go through `hook_permission deny <reason>` (`_lib.sh`). A

@@ -7,8 +7,8 @@
 #
 # macOS: ~/Library/LaunchAgents/<LABEL>.plist (launchd, daily 12:30, also catches up after sleep).
 # Linux: ~/.config/systemd/user/reap-disk.{service,timer} (OnCalendar=daily, Persistent=true).
-# Runs with the user's own permissions, because agent turns are denied recursive deletes; it only
-# ever moves things to the trash (see reap-disk.sh).
+# Runs with the user's own permissions, because agent turns are denied recursive deletes; what
+# it trashes and what it removes is in reap-disk.sh.
 
 set -euo pipefail
 

@@ -317,7 +317,7 @@ Agents had re-written a parser for this 195 times in a month.
 
 Disk that refills by itself is a scheduler's job, not an agent turn's (49 agent `rm -r` denials
 in a month, 33 on scratch paths; four hand clean-ups in three weeks on the work Mac).
-`scripts/reap-disk.sh` is a dry run by default; `--apply` only ever moves to the trash
+`scripts/reap-disk.sh` is a dry run by default. `--apply` moves these to the trash
 (`/usr/bin/trash` or `~/.Trash` on macOS, `gio trash` or the freedesktop Trash on Linux):
 
 - `chrome-clone` (macOS): `code_sign_clone` copies older than 1 h with no file open per `lsof`.
@@ -326,9 +326,28 @@ in a month, 33 on scratch paths; four hand clean-ups in three weeks on the work 
 - `claude-scratch`: `/tmp/claude-<uid>/<project>/<session>` with nothing modified for 3 days.
 - `~/.config/reap-disk/targets` (private, not in git): `<path glob> <days>` lines for
   machine-specific agent temp dirs.
-- Listed only, never moved: clean linked worktrees whose branch is merged (ancestor of
-  `origin/HEAD`, or a merged PR per `gh`) under `~/.config/reap-disk/worktree-roots` (default
-  `~/dev ~/workspace`), and reclaimable Docker build cache.
+
+and removes these for real, because the trash would keep the space (`scripts/worktrees.py gc`):
+
+- `worktree`: linked worktrees under `~/.config/reap-disk/worktree-roots` (default
+  `~/dev ~/workspace`), idle 2 days when clean and landed (ancestor of `origin/HEAD`, or a merged PR
+  per `gh`), 7 days otherwise. A lead that applies a unit's patch to master leaves the unit's
+  worktree dirty for good, so "clean and merged" alone finds almost none (1 of 12 on 2026-12-25).
+  Uncommitted work goes to `refs/worktree-attic/*` first (never pushed by a normal `git push`);
+  `worktrees.py attic` lists it. Kept: locked, open in a process, mid-merge, or holding an ignored
+  file that is neither regenerable nor identical to the main checkout's (`.env`).
+- `rust-incremental`: `target/*/incremental/<crate>-<hash>` unused for 2 days, under cargo's own
+  lock. The version is part of the hash, so each release strands a full set: aide's `target` held 61
+  caches of `aide_core`, 19 GB.
+
+Reclaimable Docker build cache is only listed.
+
+`worktrees.py new <branch>` makes a worktree whose `target/` and npm `node_modules/` are
+copy-on-write clones of the main checkout's (APFS; btrfs/XFS reflinks). Do not share a
+`CARGO_TARGET_DIR` or `build.build-dir` between worktrees instead: cargo names a workspace crate by
+its path relative to the workspace, so the second worktree finds the first one's build `Fresh` and
+runs the wrong code (reproduced with cargo 1.96). pnpm needs nothing: it already clones from its
+store (aide-site: 441 MB apparent, 5 MB real). `du` counts clones in full.
 
 Each run writes `~/.claude/state/reap-disk.json` and a `reap-disk` ledger event.
 `bash ~/.claude/scripts/reap-disk-install.sh` schedules `--apply --quiet` daily at 12:30

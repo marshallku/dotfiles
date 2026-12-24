@@ -1,19 +1,20 @@
 #!/usr/bin/env bash
-# reap-disk.sh — find disk that piles up by itself and move it to the trash. Linux and macOS.
+# reap-disk.sh — find disk that piles up by itself and reclaim it. Linux and macOS.
 #
 #   reap-disk.sh              dry run: list candidates and what would be reclaimed
-#   reap-disk.sh --apply      move `trash` candidates to the trash; `list` candidates stay
+#   reap-disk.sh --apply      move `trash` candidates to the trash, drop `remove` ones
 #   reap-disk.sh --quiet      no table, summary line only (scheduled runs)
 #
-# Built-in targets (all regenerable, all moved to the trash, never deleted):
+# Moved to the trash, never deleted (all regenerable):
 #   chrome-clone   macOS: $TMPDIR/../X/com.google.Chrome.code_sign_clone/* older than 1 h with no
 #                  file open (lsof). Chrome leaves a multi-GB copy per launch when killed.
 #   claude-scratch Claude Code session scratchpads (/tmp/claude-<uid>/<project>/<session>) with
 #                  nothing modified for 3 days.
+# Removed for real, because the trash would keep the space (worktrees.py gc says when and why):
+#   worktree          idle linked git worktrees, what they had uncommitted kept as a git ref; the
+#                     others are listed as `keep`
+#   rust-incremental  incremental caches no build has used for days
 # Listed only (never moved — a human decides):
-#   worktree       linked git worktrees under the roots in ~/.config/reap-disk/worktree-roots
-#                  (default ~/dev ~/workspace) that are clean and whose branch is merged
-#                  (an ancestor of origin's default branch, or a merged PR per gh).
 #   docker         reclaimable build cache (`docker system df`).
 # Private, machine-local targets (company agent temp dirs and the like):
 #   ~/.config/reap-disk/targets, one `<path glob> <days>` per line (`#` comments). Matches with
@@ -42,7 +43,6 @@ CONFIG_DIR="${REAP_DISK_CONFIG:-$HOME/.config/reap-disk}"
 STATE_FILE="${REAP_DISK_STATE:-$HOME/.claude/state/reap-disk.json}"
 CHROME_MIN_AGE_MIN=60
 SCRATCH_DAYS=3
-GH_SECONDS=10
 ITEMS=$(mktemp "${TMPDIR:-/tmp}/reap-disk.XXXXXX") || exit 2
 trap 'rm -f "$ITEMS"' EXIT
 
@@ -137,49 +137,12 @@ scan_config_targets() {
     done < "$file"
 }
 
-worktree_merged() {
-    local wt="$1" branch="$2" base
-    base=$(git -C "$wt" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null)
-    if [ -n "$base" ] && git -C "$wt" merge-base --is-ancestor "$branch" "$base" 2>/dev/null; then
-        return 0
-    fi
-    command -v gh >/dev/null 2>&1 || return 1
-    local merged
-    merged=$( cd "$wt" && portable_timeout "$GH_SECONDS" gh pr list --head "$branch" --state merged \
-        --json number --jq length 2>/dev/null )
-    [ "${merged:-0}" -gt 0 ] 2>/dev/null
-}
-
 scan_worktrees() {
-    command -v git >/dev/null 2>&1 || return 0
-    local roots_file="$CONFIG_DIR/worktree-roots" roots=() root repo line wt branch
-    if [ -f "$roots_file" ]; then
-        while read -r root || [ -n "$root" ]; do
-            case "$root" in ''|'#'*) continue ;; esac
-            roots+=("${root/#\~/$HOME}")
-        done < "$roots_file"
-    else
-        roots=("$HOME/dev" "$HOME/workspace")
-    fi
-    for root in "${roots[@]}"; do
-        for repo in "$root"/*/; do
-            [ -d "$repo/.git" ] || continue
-            wt=""
-            while IFS= read -r line; do
-                case "$line" in
-                    "worktree "*) wt="${line#worktree }"; branch="" ;;
-                    "branch refs/heads/"*) branch="${line#branch refs/heads/}" ;;
-                    "")
-                        if [ -n "$wt" ] && [ -n "$branch" ] && [ "$wt/" != "$repo" ] && [ -d "$wt" ] \
-                            && [ -z "$(git -C "$wt" status --porcelain 2>/dev/null)" ] \
-                            && worktree_merged "$wt" "$branch"; then
-                            add worktree "$wt" list
-                        fi
-                        wt="" ;;
-                esac
-            done < <(git -C "$repo" worktree list --porcelain 2>/dev/null; echo)
-        done
-    done
+    command -v git >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 || return 0
+    local args=(gc --tsv)
+    [ "$APPLY" = 1 ] && args+=(--apply)
+    REAP_DISK_CONFIG="$CONFIG_DIR" python3 "$(dirname "$0")/worktrees.py" "${args[@]}" >> "$ITEMS" \
+        || echo "[reap-disk] worktrees.py failed" >&2
 }
 
 scan_docker() {
@@ -203,6 +166,10 @@ REPORT=$(mktemp "${TMPDIR:-/tmp}/reap-disk.XXXXXX") || exit 2
 trap 'rm -f "$ITEMS" "$REPORT"' EXIT
 while IFS=$'\t' read -r target path kb action; do
     result="$action"
+    case "$action" in
+        remove|removed) RECLAIMABLE=$(( RECLAIMABLE + kb )) ;;
+    esac
+    [ "$action" = removed ] && RECLAIMED=$(( RECLAIMED + kb ))
     if [ "$action" = trash ]; then
         RECLAIMABLE=$(( RECLAIMABLE + kb ))
         if [ "$APPLY" = 1 ]; then
@@ -228,7 +195,7 @@ jq -Rn --arg ts "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" --arg mode "$MODE" \
 hook_event reap-disk run mode="$MODE" reclaimable_kb="$RECLAIMABLE" reclaimed_kb="$RECLAIMED"
 
 if [ "$APPLY" = 1 ]; then
-    echo "reap-disk: moved $(( RECLAIMED / 1024 )) MB to the trash ($(wc -l < "$REPORT" | tr -d " ") candidates)"
+    echo "reap-disk: reclaimed $(( RECLAIMED / 1024 )) MB, the trash included ($(wc -l < "$REPORT" | tr -d " ") candidates)"
 else
-    echo "reap-disk: $(( RECLAIMABLE / 1024 )) MB reclaimable (dry run; --apply moves it to the trash)"
+    echo "reap-disk: $(( RECLAIMABLE / 1024 )) MB reclaimable (dry run; --apply reclaims it)"
 fi

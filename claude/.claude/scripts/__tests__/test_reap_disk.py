@@ -1,4 +1,4 @@
-"""reap-disk.sh: regenerable clutter goes to the trash, everything else is only listed.
+"""reap-disk.sh: regenerable clutter goes to the trash, idle worktrees are removed.
 
 Runs against a temp HOME with every root overridden and the trash redirected
 (REAP_DISK_TRASH_DIR), so the real trash and real Chrome clones are never touched.
@@ -105,27 +105,23 @@ class ReapDiskTests(unittest.TestCase):
         paths = [i["path"] for i in self.reap()["items"]]
         self.assertEqual(paths, [str(agent / "herald-1")])
 
-    def test_merged_clean_worktree_is_listed_not_moved(self):
-        dev = self.root / "dev"
-        remote, repo, wt = self.root / "remote.git", dev / "app", self.root / "wt-feature"
-        run = lambda *a, cwd=None: subprocess.run(a, cwd=cwd, check=True, capture_output=True, env=self.env)
-        run("git", "init", "-q", "--bare", "-b", "main", str(remote))
-        run("git", "clone", "-q", str(remote), str(repo))
-        for key, value in (("user.name", "t"), ("user.email", "t@t")):
-            run("git", "-C", str(repo), "config", key, value)
-        run("git", "-C", str(repo), "commit", "-q", "--allow-empty", "-m", "base")
-        run("git", "-C", str(repo), "push", "-q", "origin", "HEAD:main")
-        run("git", "-C", str(repo), "worktree", "add", "-q", "-b", "feature", str(wt))
-        run("git", "-C", str(wt), "commit", "-q", "--allow-empty", "-m", "feature")
-        run("git", "-C", str(wt), "push", "-q", "origin", "feature:main")
-        run("git", "-C", str(repo), "fetch", "-q", "origin")
-        run("git", "-C", str(repo), "remote", "set-head", "origin", "main")
-        state = self.reap("--apply")
-        listed = [i for i in state["items"] if i["target"] == "worktree"]
-        self.assertEqual([(i["path"], i["result"]) for i in listed], [(str(wt), "list")])
+    def test_worktrees_are_removed_only_by_apply_and_counted(self):
+        repo, wt = self.root / "dev/app", self.root / "wt-feature"
+        old = {**self.env, "GIT_COMMITTER_DATE": f"@{int(time.time() - 9 * DAY)} +0000"}
+        run = lambda *a: subprocess.run(("git", "-c", "user.name=t", "-c", "user.email=t@t", *a), check=True,
+                                        capture_output=True, env=old)
+        run("init", "-q", str(repo))
+        run("-C", str(repo), "commit", "-q", "--allow-empty", "-m", "base")
+        run("-C", str(repo), "worktree", "add", "-q", "-b", "feature", str(wt))
+        (wt / "work.bin").write_bytes(os.urandom(65536))
+        age(wt, 9)
+        state = self.reap()
+        self.assertEqual([(i["path"], i["result"]) for i in state["items"]], [(str(wt), "remove")])
         self.assertTrue(wt.exists())
-        (wt / "dirty.txt").write_text("x")
-        self.assertEqual([i for i in self.reap()["items"] if i["target"] == "worktree"], [], "dirty stays off")
+        state = self.reap("--apply")
+        self.assertEqual([i["result"] for i in state["items"]], ["removed"])
+        self.assertGreaterEqual(state["reclaimed_kb"], 64)
+        self.assertFalse(wt.exists())
 
     @unittest.skipUnless(platform.system() == "Darwin", "Chrome code_sign_clone is macOS only")
     def test_chrome_clone_with_an_open_file_is_kept(self):
