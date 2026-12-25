@@ -43,7 +43,7 @@ if ! command -v jq >/dev/null 2>&1; then
 fi
 echo "✓ jq $(jq --version 2>/dev/null)"
 
-if [ ! -x "$HOME/.cargo/bin/sv" ]; then
+if [ ! -x "$HOME/.local/bin/sv" ] && [ ! -x "$HOME/.cargo/bin/sv" ]; then
     echo "! sv not found — env-guard.sh falls back to a coarse check; run:"
     echo "  curl -LsSf https://github.com/marshallku/sv/releases/latest/download/sv-installer.sh | sh"
 fi

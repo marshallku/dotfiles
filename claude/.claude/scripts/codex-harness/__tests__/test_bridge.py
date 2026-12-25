@@ -22,7 +22,7 @@ class BridgeTests(unittest.TestCase):
         (self.home / ".claude/state").mkdir(parents=True)
         (self.home / ".claude/hooks").symlink_to(CLAUDE / "hooks")
         # env-guard denies when sv is broken or missing for a dump; a stub keeps these tests host-independent.
-        sv = self.home / ".cargo/bin/sv"
+        sv = self.home / ".local/bin/sv"
         sv.parent.mkdir(parents=True)
         denial = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                          "permissionDecisionReason": "from sv"}}

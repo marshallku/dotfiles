@@ -15,8 +15,9 @@ TOOL=$(printf '%s' "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null) || TOOL="
 
 INSTALL="Install it (no Rust needed): curl -LsSf https://github.com/marshallku/sv/releases/latest/download/sv-installer.sh | sh"
 
-# runit also ships an `sv`, so the one the installer puts here goes first.
-SV="$HOME/.cargo/bin/sv"
+# runit also ships an `sv`, so the places the installer and cargo use go before PATH.
+SV="$HOME/.local/bin/sv"
+[ -x "$SV" ] || SV="$HOME/.cargo/bin/sv"
 [ -x "$SV" ] || SV=$(command -v sv || true)
 
 if [ -z "$SV" ]; then

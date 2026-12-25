@@ -32,7 +32,7 @@ class EnvGuardTests(unittest.TestCase):
             (self.bin / tool).symlink_to(shutil.which(tool))
 
     def install_sv(self, body):
-        sv = self.home / ".cargo/bin/sv"
+        sv = self.home / ".local/bin/sv"
         sv.parent.mkdir(parents=True, exist_ok=True)
         sv.write_text(f"#!/bin/sh\n{body}\n")
         sv.chmod(0o755)
