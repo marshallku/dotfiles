@@ -169,6 +169,15 @@ if [[ $git_rc -eq 0 ]]; then
             '{ts:$ts, session:$session, repo:$repo, branch:$branch, sha:$sha}' \
             >> "$HOME/.claude/state/save-ledger.jsonl" 2>/dev/null || true
     fi
+    landed=$(python3 "$HOME/.claude/scripts/worktrees.py" landed --repo "$toplevel" 2>/dev/null)
+    if [[ -n "$landed" ]]; then
+        {
+            echo "[save.sh] note: the work in these worktrees looks landed:"
+            printf '%s\n' "$landed" | sed 's/^/    /'
+            echo "    If one is yours and nothing more is coming there: python3 ~/.claude/scripts/worktrees.py done <path>"
+            echo "    Leave it if you will go on in it, or if another session made it."
+        } >&2
+    fi
 fi
 
 # After a successful main push, persist the intent file into ~/docs so the

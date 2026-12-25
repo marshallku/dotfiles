@@ -331,9 +331,12 @@ in a month, 33 on scratch paths; four hand clean-ups in three weeks on the work 
 and removes these for real, because the trash would keep the space (`scripts/worktrees.py gc`):
 
 - `worktree`: linked worktrees under `~/.config/reap-disk/worktree-roots` (default
-  `~/dev ~/workspace`), idle 2 days when clean and landed (ancestor of `origin/HEAD`, or a merged PR
-  per `gh`), 7 days otherwise. A lead that applies a unit's patch to master leaves the unit's
-  worktree dirty for good, so "clean and merged" alone finds almost none (1 of 12 on 2026-12-25).
+  `~/dev ~/workspace`) with no file changed for 7 days. This is the safety net; at the end of the
+  work the agent runs `worktrees.py done`. `~/save.sh` prompts for that after a push: it names, once
+  per HEAD, worktrees whose own commits or at least half of whose uncommitted files are on
+  `origin/HEAD`. It never removes one, because git cannot tell a finished unit from one with more to
+  come. Dirty ones count because a lead that applies a unit's patch to master leaves the unit's
+  worktree dirty for good ("clean and merged" found 1 of 12 on 2026-12-25).
   Uncommitted work goes to `refs/worktree-attic/*` first (never pushed by a normal `git push`);
   `worktrees.py attic` lists it. Kept: locked, open in a process, mid-merge, or holding an ignored
   file that is neither regenerable nor identical to the main checkout's (`.env`).

@@ -9,6 +9,9 @@
   worktrees.py gc [--apply] [--tsv]
         every linked worktree under the roots: remove the idle ones; then drop stale Rust
         incremental caches. A dry run without --apply.
+  worktrees.py landed [--repo DIR]
+        worktrees of the repo whose work looks landed, each named once per HEAD; removes nothing,
+        because only whoever works there knows whether more is coming (~/save.sh runs it)
   worktrees.py attic [--repo DIR]
         snapshots of removed worktrees; `git worktree add <dir> <ref>` brings one back
 
@@ -17,8 +20,7 @@ to refs/worktree-attic/<name>-<time> first. A worktree is kept when it is locked
 merge or rebase, open in a process, or holds something a snapshot would miss (an ignored file that is
 neither regenerable nor the same as the main checkout's, a nested repository, a submodule).
 
-Idle means no file changed for CLEAN_IDLE_DAYS (landed on origin's default branch, nothing
-uncommitted) or DIRTY_IDLE_DAYS (anything else). `git worktree lock` keeps one for good.
+Idle means no file changed for IDLE_DAYS. `git worktree lock` keeps one for good.
 
 Roots: ~/.config/reap-disk/worktree-roots, one directory per line (default ~/dev ~/workspace).
 """
@@ -35,12 +37,11 @@ import sys
 import tempfile
 import time
 
-CLEAN_IDLE_DAYS = 2
-DIRTY_IDLE_DAYS = 7
+IDLE_DAYS = 7
 INCREMENTAL_IDLE_DAYS = 2
 DAY = 86400
-GH_SECONDS = 10
 ATTIC = "refs/worktree-attic"
+NOTICE = "landed-notice"
 CARGO_LOCKS = (".cargo-lock", ".cargo-build-lock", ".cargo-artifact-lock")
 IN_PROGRESS = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG", "rebase-merge", "rebase-apply")
 REGENERABLE = (
@@ -108,22 +109,27 @@ def check_not_open(worktree):
         raise Kept("open in a process (a shell's working directory counts)")
 
 
-def landed(worktree, fields):
-    """HEAD is on origin's default branch, or its branch has a merged pull request."""
+def looks_landed(worktree):
+    """Its own commits, or at least half of its uncommitted files, are on origin's default branch.
+
+    Half: whoever applies a worktree's patch elsewhere often adjusts a few files on the way.
+    """
     base = git(worktree, "symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD", check=False).strip()
-    if base and subprocess.run(["git", "-C", str(worktree), "merge-base", "--is-ancestor", "HEAD", base],
-                               capture_output=True).returncode == 0:
-        return True
-    branch = fields.get("branch", "").replace("refs/heads/", "", 1)
-    if not branch or not shutil.which("gh"):
+    if not base:
         return False
-    with contextlib.suppress(subprocess.TimeoutExpired):
-        result = subprocess.run(
-            ["gh", "pr", "list", "--head", branch, "--state", "merged", "--json", "headRefOid",
-             "--jq", ".[].headRefOid"],
-            cwd=worktree, capture_output=True, text=True, timeout=GH_SECONDS)
-        return git(worktree, "rev-parse", "HEAD").strip() in result.stdout.split()
-    return False
+    changed = nul_list(git(worktree, "diff", "--name-only", "--no-renames", "-z", "HEAD"))
+    changed += nul_list(git(worktree, "ls-files", "-z", "--others", "--exclude-standard"))
+    if changed:
+        return 2 * sum(same_as(worktree, name, base) for name in changed) >= len(changed)
+    committed_here = any(subject.startswith("commit") for subject in
+                         git(worktree, "log", "-g", "--format=%gs", check=False).splitlines())
+    return committed_here and not git(worktree, "rev-list", "-1", "HEAD", "--not", base).strip()
+
+
+def same_as(worktree, name, base):
+    theirs = git(worktree, "rev-parse", "-q", "--verify", f"{base}:{name}", check=False).strip()
+    ours = git(worktree, "hash-object", "--", name, check=False).strip()
+    return ours == theirs
 
 
 def last_change(worktree):
@@ -244,11 +250,8 @@ def gc_worktree(worktree, fields, main, apply):
             raise Kept("locked")
         check_not_open(worktree)
         idle = (time.time() - last_change(worktree)) / DAY
-        if idle < CLEAN_IDLE_DAYS:
+        if idle < IDLE_DAYS:
             raise Kept(f"changed {idle:.1f} days ago")
-        clean = not git(worktree, "status", "--porcelain")
-        if idle < DIRTY_IDLE_DAYS and not (clean and landed(worktree, fields)):
-            raise Kept(f"unfinished, changed {idle:.1f} days ago")
         check_nothing_unsaved(worktree, main)
         if not apply:
             return "remove", f"idle {idle:.0f} days"
@@ -409,6 +412,19 @@ def command_new(args):
     return 0
 
 
+def command_landed(args):
+    for worktree, fields in linked_worktrees(main_checkout(Path(args.repo).resolve())):
+        with contextlib.suppress(Kept, FileExistsError):
+            head = git(worktree, "rev-parse", "HEAD").strip()
+            notice = Path(git(worktree, "rev-parse", "--absolute-git-dir").strip()) / f"{NOTICE}-{head}"
+            if "locked" in fields or notice.exists() or not looks_landed(worktree):
+                continue
+            # Exclusive creation: of two sessions saving at once, only one names it.
+            notice.open("x").close()
+            print(worktree)
+    return 0
+
+
 def command_attic(args):
     print(git(args.repo, "for-each-ref", "--sort=-creatordate",
               "--format=%(refname)  %(creatordate:short)  %(subject)", ATTIC), end="")
@@ -431,6 +447,9 @@ def main():
     gc.add_argument("--apply", action="store_true")
     gc.add_argument("--tsv", action="store_true")
     gc.set_defaults(run=command_gc)
+    landed = commands.add_parser("landed")
+    landed.add_argument("--repo", default=".")
+    landed.set_defaults(run=command_landed)
     attic = commands.add_parser("attic")
     attic.add_argument("--repo", default=".")
     attic.set_defaults(run=command_attic)

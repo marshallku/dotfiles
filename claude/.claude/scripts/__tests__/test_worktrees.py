@@ -141,7 +141,7 @@ class WorktreesTests(unittest.TestCase):
         self.assertTrue((self.repo / "file.txt").exists())
 
     def test_gc_removes_by_idle_time_and_a_dry_run_removes_nothing(self):
-        for name, days in (("clean-1", 1), ("clean-3", 3), ("dirty-3", 3), ("dirty-8", 8), ("built-8", 8)):
+        for name, days in (("clean-6", 6), ("clean-8", 8), ("dirty-6", 6), ("dirty-8", 8), ("built-8", 8)):
             tree = self.worktree(name, days)
             if name.startswith("dirty"):
                 (tree / "file.txt").write_text("changed\n")
@@ -153,13 +153,38 @@ class WorktreesTests(unittest.TestCase):
         # git gc rewrites every worktree's HEAD log, which must not make an idle one look used.
         for log in self.repo.glob(".git/worktrees/*/logs/HEAD"):
             log.touch()
-        expected = {"clean-1": "keep", "clean-3": "remove", "dirty-3": "keep", "dirty-8": "remove", "built-8": "keep"}
+        expected = {"clean-6": "keep", "clean-8": "remove", "dirty-6": "keep", "dirty-8": "remove", "built-8": "keep"}
         self.assertEqual(self.gc(), expected)
         self.assertTrue(all((self.root / "dev" / name).exists() for name in expected))
         self.gc("--apply")
         left = {name for name in expected if (self.root / "dev" / name).exists()}
-        self.assertEqual(left, {"clean-1", "dirty-3", "built-8"})
+        self.assertEqual(left, {"clean-6", "dirty-6", "built-8"})
         self.assertIn("dirty-8", self.run_tool("attic", "--repo", self.repo).stdout)
+
+    def test_save_names_landed_worktrees_once_and_removes_none(self):
+        (self.root / ".claude").mkdir()
+        (self.root / ".claude/scripts").symlink_to(SCRIPT.parent)
+        trees = {name: self.worktree(name) for name in ("untouched", "committed", "patched", "unfinished", "locked")}
+        for name in ("committed", "locked"):
+            self.git(trees[name], "commit", "-q", "--allow-empty", "-m", name)
+            self.git(self.repo, "merge", "-q", "--no-edit", name)
+        self.git(self.repo, "worktree", "lock", str(trees["locked"]))
+        for checkout in (self.repo, trees["patched"]):
+            (checkout / "file.txt").write_text("the patch\n")
+            (checkout / "added.txt").write_text("the patch\n")
+        (trees["unfinished"] / "file.txt").write_text("not on main\n")
+
+        def named_by_save(message):
+            self.git(self.repo, "add", ".")
+            result = subprocess.run(["bash", str(SCRIPT.parents[2] / "save.sh"), message], cwd=self.repo,
+                                    env=self.env, capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            return {name for name, path in trees.items() if f"    {path}\n" in result.stderr}
+
+        self.assertEqual(named_by_save("Add the patch"), {"committed", "patched"})
+        (self.repo / "later.txt").write_text("x")
+        self.assertEqual(named_by_save("Add more"), set())
+        self.assertTrue(all(path.exists() for path in trees.values()))
 
     def test_gc_drops_stale_incremental_caches_unless_a_build_runs(self):
         profile = self.repo / "target/debug"
