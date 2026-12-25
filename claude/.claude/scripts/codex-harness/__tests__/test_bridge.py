@@ -21,6 +21,13 @@ class BridgeTests(unittest.TestCase):
         self.repo.mkdir()
         (self.home / ".claude/state").mkdir(parents=True)
         (self.home / ".claude/hooks").symlink_to(CLAUDE / "hooks")
+        # env-guard denies when sv is broken or missing for a dump; a stub keeps these tests host-independent.
+        sv = self.home / ".cargo/bin/sv"
+        sv.parent.mkdir(parents=True)
+        denial = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                         "permissionDecisionReason": "from sv"}}
+        sv.write_text(f"#!/bin/sh\nif grep -q printenv; then echo '{json.dumps(denial)}'; else echo '{{}}'; fi\n")
+        sv.chmod(0o755)
         # Avoid optional desktop integrations in real shared hooks.
         (self.home / "bin").mkdir()
         coctl = self.home / "bin/coctl"
@@ -91,8 +98,9 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(self.hook("Stop", stop_hook_active=False), {})
         self.assertEqual(self.hook("SessionStart", source="startup"), {})
         self.assertEqual(handoff.read_text(), "parent handoff")
-        result = self.hook("PreToolUse", tool_name="Bash", tool_input={"command": "rm -rf /"})
-        self.assertEqual(result["hookSpecificOutput"]["permissionDecision"], "deny")
+        for command in ("rm -rf /", "printenv"):
+            result = self.hook("PreToolUse", tool_name="Bash", tool_input={"command": command})
+            self.assertEqual(result["hookSpecificOutput"]["permissionDecision"], "deny", command)
 
     def test_command_evidence_prevents_false_verification_reminder(self):
         self.hook("SessionStart", source="startup")

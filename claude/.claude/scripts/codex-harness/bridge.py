@@ -13,11 +13,11 @@ SUPPORTED = {
     "protect-secrets.sh", "freeze.sh", "plan-ssot-gate.sh", "session-start.sh",
     "surface-open-loops.sh", "pre-compact.sh", "contract-inject.sh", "skill-route.sh",
     "verification-gate.sh", "auto-handoff.sh", "track-edit.sh",
-    "post-typecheck.sh",
+    "post-typecheck.sh", "env-guard.sh",
 }
 # Hooks that read executed Bash commands from a Claude transcript get Codex's command ledger.
 LEDGER_HOOKS = {"verification-gate.sh", "plan-ssot-gate.sh"}
-READ_ONLY_HOOKS = {"careful-with-judge.sh", "protect-secrets.sh", "freeze.sh"}
+READ_ONLY_HOOKS = {"careful-with-judge.sh", "protect-secrets.sh", "freeze.sh", "env-guard.sh"}
 DELEGATE_HOOKS = READ_ONLY_HOOKS | {
     "post-typecheck.sh", "track-edit.sh", "pre-commit-gate.sh", "commit-policy-gate.sh", "block-raw-git.sh",
 }
