@@ -564,7 +564,7 @@ command -v tmx >/dev/null && eval "$(tmx shell-init zsh)"
 alias tms='tmx switch'
 
 # bun completions
-[ -s "/home/marshall/.bun/_bun" ] && source "/home/marshall/.bun/_bun"
+[[ "$(uname)" == "Linux" && -s "/home/marshall/.bun/_bun" ]] && source "/home/marshall/.bun/_bun"
 
 # bun
 export BUN_INSTALL="$HOME/.bun"
@@ -658,4 +658,7 @@ autoload -Uz compinit && compinit -C
 
 
 # Added by Antigravity CLI installer
-export PATH="/home/marshall/.local/bin:$PATH"
+# macOS automounts /home, so every command lookup there takes ~18ms.
+if [[ "$(uname)" == "Linux" ]]; then
+  export PATH="/home/marshall/.local/bin:$PATH"
+fi
