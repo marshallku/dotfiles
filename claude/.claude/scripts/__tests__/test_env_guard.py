@@ -13,6 +13,7 @@ import unittest
 
 
 HOOKS = Path(__file__).resolve().parents[2] / "hooks"
+INSTALL = "curl -LsSf https://github.com/marshallku/sv/releases/latest/download/sv-installer.sh | sh"
 TOOLS = ("bash", "cat", "date", "dirname", "grep", "jq", "mkdir")
 DENIAL = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                  "permissionDecisionReason": "from sv"}}
@@ -61,8 +62,8 @@ class EnvGuardTests(unittest.TestCase):
     def test_a_missing_sv_denies_only_what_looks_like_a_dump(self):
         for command in ("env", "env | sort", "cd x && printenv", "cat .env", "cat ~/.secrets", "export -p"):
             output = self.run_hook(command)
-            self.assertIn("cargo install", output["hookSpecificOutput"]["permissionDecisionReason"], command)
-        for command in ("cargo install --git https://github.com/marshallku/sv", "ls", "env A=1 make"):
+            self.assertIn("sv-installer.sh", output["hookSpecificOutput"]["permissionDecisionReason"], command)
+        for command in (INSTALL, "ls", "env A=1 make"):
             self.assertEqual(self.run_hook(command), {}, command)
 
 

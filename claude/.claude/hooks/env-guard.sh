@@ -4,7 +4,7 @@
 # `echo $TOKEN`). `sv hook` (github.com/marshallku/sv) judges and names the command to use instead.
 #
 # Without sv, only calls that look like a dump are denied: denying all of them would also block
-# the `cargo install` that repairs it. An sv that fails or answers nonsense denies.
+# the install that repairs it. An sv that fails or answers nonsense denies.
 
 set -euo pipefail
 
@@ -13,7 +13,9 @@ set -euo pipefail
 INPUT=$(cat)
 TOOL=$(printf '%s' "$INPUT" | jq -r '.tool_name // empty' 2>/dev/null) || TOOL=""
 
-# runit also ships an `sv`, so the cargo one goes first.
+INSTALL="Install it (no Rust needed): curl -LsSf https://github.com/marshallku/sv/releases/latest/download/sv-installer.sh | sh"
+
+# runit also ships an `sv`, so the one the installer puts here goes first.
 SV="$HOME/.cargo/bin/sv"
 [ -x "$SV" ] || SV=$(command -v sv || true)
 
@@ -23,7 +25,7 @@ if [ -z "$SV" ]; then
     if printf '%s\n' "$TEXT" | grep -qE "$DUMP"; then
         hook_log env-guard "deny tool=$TOOL sv missing"
         hook_event env-guard decision decision=deny tool="$TOOL" reason=sv_missing
-        hook_permission deny "[env-guard] Blocked: this may print environment secrets and sv, which judges it, is not installed. Install it: cargo install --git https://github.com/marshallku/sv"
+        hook_permission deny "[env-guard] Blocked: this may print environment secrets and sv, which judges it, is not installed. $INSTALL"
         exit 0
     fi
     hook_event env-guard skip reason=sv_missing tool="$TOOL"
@@ -49,6 +51,6 @@ case "$VERDICT" in
     *)
         hook_log env-guard "deny tool=$TOOL sv failed"
         hook_event env-guard decision decision=deny tool="$TOOL" reason=sv_failed
-        hook_permission deny "[env-guard] Blocked: $SV hook failed, so this call could not be judged. Reinstall it: cargo install --git https://github.com/marshallku/sv"
+        hook_permission deny "[env-guard] Blocked: $SV hook failed, so this call could not be judged. $INSTALL"
         ;;
 esac

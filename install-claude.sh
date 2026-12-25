@@ -44,7 +44,8 @@ fi
 echo "✓ jq $(jq --version 2>/dev/null)"
 
 if [ ! -x "$HOME/.cargo/bin/sv" ]; then
-    echo "! sv not found — env-guard.sh falls back to a coarse check; run: cargo install --git https://github.com/marshallku/sv"
+    echo "! sv not found — env-guard.sh falls back to a coarse check; run:"
+    echo "  curl -LsSf https://github.com/marshallku/sv/releases/latest/download/sv-installer.sh | sh"
 fi
 
 if command -v codex >/dev/null 2>&1 && [ ! -f "$HOME/.codex/auth.json" ]; then
