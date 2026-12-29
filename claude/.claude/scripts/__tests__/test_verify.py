@@ -92,6 +92,49 @@ class ReceiptTests(Isolated):
         self.assertEqual(self.status(), 1)
 
 
+class LeverStatusTests(Isolated):
+    def setUp(self):
+        super().setUp()
+        self.calls = self.root / "calls"
+        leverctl = self.root / "leverctl"
+        leverctl.write_text(f'#!/bin/sh\nprintf "%s|" "$@" > "{self.calls}"\n')
+        leverctl.chmod(0o755)
+        self.env["PATH"] = f"{self.root}:{self.env['PATH']}"
+
+    def record(self, name, **fields):
+        path = self.root / "home/.claude/state" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(fields))
+
+    def review(self, name, started, **fields):
+        self.record(f"codex-live/{name}-{started}.status.json", thread_key=f"review-{name}", started_at=started,
+                    cwd=str(self.root / name), **fields)
+
+    def push(self):
+        subprocess.run([sys.executable, "-I", str(CLAUDE / "scripts/lever-status.py"), "push"], env=self.env, check=True)
+        return self.calls.read_text().split("|")
+
+    def test_item_sums_what_waits_and_clears_when_nothing_does(self):
+        for name in ("app", "web", "gone-quiet"):
+            (self.root / name).mkdir()
+        self.review("app", "2026-12-01T00:00:00Z", state="done", verdict="REVISE")
+        self.review("app", "2026-12-01T01:00:00Z", state="running", pid=os.getpid())
+        self.review("web", "2026-12-01T00:00:00Z", state="done", verdict="REVISE")
+        self.review("gone-quiet", "2026-12-01T00:00:00Z", state="running", pid=2 ** 22 + 1)
+        self.review("removed-worktree", "2026-12-01T00:00:00Z", state="done", verdict="REVISE")
+        for ended, status in ((1, 1), (2, 0)):
+            self.record(f"verify/k/{ended}.json", repo=str(self.root / "app"), cwd=".", command="fixed", ended=ended, exit=status)
+        self.record("verify/k/3.json", repo=str(self.root / "web"), cwd=".", command="broken", ended=3, exit=1)
+        call = self.push()
+        self.assertEqual(call[:4], ["status-item", "set", "harness", "⟳1 ↩1 ✗1"])
+        self.assertEqual(call[5], "reviewing: app · to revise: web · checks failing: web")
+
+        self.review("app", "2026-12-01T02:00:00Z", state="done", verdict="APPROVED")
+        self.review("web", "2026-12-01T02:00:00Z", state="done", verdict="APPROVED")
+        self.record("verify/k/4.json", repo=str(self.root / "web"), cwd=".", command="broken", ended=4, exit=0)
+        self.assertEqual(self.push()[:3], ["status-item", "clear", "harness"])
+
+
 class PipefailHookTests(Isolated):
     def hook(self, command):
         result = subprocess.run(["bash", str(CLAUDE / "hooks/test-pipefail.sh")], text=True, capture_output=True,

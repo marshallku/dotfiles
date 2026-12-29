@@ -301,6 +301,16 @@ results and not the author's claims. It never blocks: many repositories have che
 unrelated reasons, and a gate there would teach agents to skip the tool. A receipt is a file the
 agent could forge; it guards against misreading, not against lying.
 
+## Lever status item — scripts/lever-status.py
+
+A Lever device plugin cannot read local files or run commands, so the harness pushes instead:
+`codex-review.sh` (start and end of a run) and `verify.py` call `lever-status.py push`, which sums up
+the last 6 hours from `codex-live/` and `verify/` into one item, `ext.harness`, at the bottom of
+Lever's rail: `⟳` reviews running, `↩` sessions whose newest review sent the work back, `✗` checks failing, names in the tooltip.
+It clears itself when nothing waits. One item for the machine, because parallel agents would
+overwrite each other's. Agents waiting for an answer are not in it: Lever's Attention shows those.
+No-op without `leverctl`. Opt-out: `lever-status-disabled`.
+
 ## Codex Lens — mods/codex-lens
 
 A Claude Code mod (hooks module, not a shell hook) that shows the codex run working for the
