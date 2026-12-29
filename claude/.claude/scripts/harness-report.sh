@@ -40,6 +40,8 @@ TRIPS=()
 # (a 2k-token day) cannot make an ordinary day look like a runaway.
 FLOOR="${TRIPWIRE_TOKEN_FLOOR:-150000}"
 MULT="${TRIPWIRE_TOKEN_MULTIPLIER:-2}"
+LEVER_FAILED_RUNS=3
+LEVER_TIMEOUT=3
 SPEND_LINE=""
 if [ -f "$USAGE" ]; then
     SPEND_LINE=$(jq -s -r --arg today "$TODAY" --arg since "$SINCE" \
@@ -167,6 +169,16 @@ if [ "$(uname -s)" = Darwin ]; then
             [ -e "$ref" ] || INSTALL+=("launchd $(basename "$plist" .plist) runs missing $ref")
         done < <(grep -oE "$HOME/\.claude/[^<\"' ]+" "$plist" 2>/dev/null | sort -u)
     done
+fi
+# Lever's server plugins run unattended and report their runs only on its Automations screen.
+LEVERCTL=$(command -v leverctl || { [ -x "$HOME/.local/bin/leverctl" ] && printf '%s' "$HOME/.local/bin/leverctl"; } || true)
+if [ -n "$LEVERCTL" ]; then
+    STUCK_JOBS=$(PORTABLE_TIMEOUT_KILL_AFTER=1 portable_timeout "$LEVER_TIMEOUT" "$LEVERCTL" automations list --json </dev/null 2>/dev/null \
+        | jq -r --argjson runs "$LEVER_FAILED_RUNS" '
+            [.[] | select(.enabled) | (.runs // [])[:$runs] as $r
+             | select(($r | length) == $runs and all($r[]; .status == "failed" or .status == "missed"))
+             | "\(.plugin)/\(.id)"] | join(", ")' 2>/dev/null || true)
+    [ -n "$STUCK_JOBS" ] && TRIPS+=("Lever automations whose last ${LEVER_FAILED_RUNS} runs all failed: ${STUCK_JOBS} — see the message with: leverctl automations list --json")
 fi
 [ ${#INSTALL[@]} -gt 0 ] && TRIPS+=("install drift: $(printf '%s; ' "${INSTALL[@]:0:4}")")
 

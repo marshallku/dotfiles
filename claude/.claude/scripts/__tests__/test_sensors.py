@@ -222,6 +222,16 @@ echo "rc=$?"'''
         record(timeout=21, **{"pass": 5})
         self.assertEqual(self.tripwire(), "", "the same condition with new numbers was already shown today")
 
+    def test_lever_automation_that_keeps_failing_trips(self):
+        def job(name, statuses, enabled=True):
+            return {"plugin": name, "id": "sync", "enabled": enabled, "runs": [{"status": s} for s in statuses]}
+
+        jobs = [job("stuck", ["failed", "missed", "failed", "ok"]), job("recovered", ["ok", "failed", "failed", "failed"]),
+                job("new", ["failed"]), job("off", ["failed"] * 3, enabled=False), {"plugin": "event", "id": "x", "enabled": True}]
+        (self.root / "jobs.json").write_text(json.dumps(jobs))
+        self.script(self.bin / "leverctl", f'cat "{self.root}/jobs.json"')
+        self.assertIn("runs all failed: stuck/sync —", self.tripwire())
+
     def test_install_drift_trips(self):
         hooks = self.root / "perfile-hooks"
         hooks.mkdir()
