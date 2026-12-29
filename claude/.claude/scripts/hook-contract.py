@@ -6,6 +6,10 @@ Each registered hook carries `# @hook-event: Event[=arg] ...` near its top. On t
 PostToolUse, Bash edits went unchecked in autonomous loops for a week, and no ledger event
 showed it. This makes that mismatch a trip wire and a test failure.
 
+A PreToolUse hook that cannot start, crashes or times out lets the tool call through unless its
+registration says `"onFailure": "block"`. Every PreToolUse hook must say so, or declare
+`# @on-failure: open` when it decides nothing.
+
 Usage: hook-contract.py <settings.json> <hooks-dir>   → one violation per line, exit 1 if any.
 """
 from pathlib import Path
@@ -15,6 +19,7 @@ import sys
 
 COMMAND_RE = re.compile(r"\.claude/hooks/([A-Za-z0-9_.-]+\.sh)(?:\s+([A-Za-z0-9_-]+))?")
 ANNOTATION_RE = re.compile(r"^#\s*@hook-event:\s*(.+)$", re.M)
+FAIL_OPEN_RE = re.compile(r"^#\s*@on-failure:\s*open\s*$", re.M)
 HEADER_BYTES = 2048
 
 
@@ -46,8 +51,24 @@ def registrations(settings):
     return found
 
 
-def violations(settings, hooks_dir):
+def fail_open_gates(settings, hooks_dir):
     problems = []
+    for block in (settings.get("hooks") or {}).get("PreToolUse") or []:
+        for hook in block.get("hooks") or []:
+            match = COMMAND_RE.search(hook.get("command", ""))
+            if not match or hook.get("onFailure") == "block":
+                continue
+            try:
+                head = (hooks_dir / match.group(1)).read_text(encoding="utf-8", errors="replace")[:HEADER_BYTES]
+            except OSError:
+                head = ""
+            if not FAIL_OPEN_RE.search(head):
+                problems.append(f'{match.group(1)}: a PreToolUse hook without "onFailure": "block" lets the call through when it fails')
+    return problems
+
+
+def violations(settings, hooks_dir):
+    problems = fail_open_gates(settings, hooks_dir)
     seen = {}
     for event, script, arg in registrations(settings):
         seen.setdefault(script, set()).add((event, arg))

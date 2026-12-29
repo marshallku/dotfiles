@@ -207,6 +207,21 @@ echo "rc=$?"'''
                                          "reason": "no_uv"}) + "\n")
         self.assertIn("missing tool: comment-guard (no_uv ×2)", self.tripwire())
 
+    def test_sensor_trips_when_failing_is_the_usual_result_and_once_a_day(self):
+        now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        ledger = self.home / ".claude/state/hook-events.jsonl"
+
+        def record(**counts):
+            ledger.write_text("".join(json.dumps({"ts": now, "component": "post-typecheck", "event": event}) + "\n"
+                                      for event, count in counts.items() for _ in range(count)))
+
+        record(timeout=2, **{"pass": 20, "fail": 5})
+        self.assertNotIn("post-typecheck", self.tripwire())
+        record(timeout=20, **{"pass": 5})
+        self.assertIn("20 of 25 checks", self.tripwire())
+        record(timeout=21, **{"pass": 5})
+        self.assertEqual(self.tripwire(), "", "the same condition with new numbers was already shown today")
+
     def test_install_drift_trips(self):
         hooks = self.root / "perfile-hooks"
         hooks.mkdir()

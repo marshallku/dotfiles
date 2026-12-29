@@ -29,6 +29,7 @@
       "Bash(which *)",
       "Bash(mise *)",
       "Bash(gh *)",
+      "Bash(set -o pipefail)",
       "Read",
       "Write",
       "Edit",
@@ -51,31 +52,41 @@
           {
             "type": "command",
             "command": "bash $HOME/.claude/hooks/careful-with-judge.sh",
-            "timeout": 30
+            "timeout": 30,
+            "onFailure": "block"
           },
           {
             "type": "command",
             "command": "bash $HOME/.claude/hooks/pre-commit-gate.sh",
-            "timeout": 10
+            "timeout": 15,
+            "onFailure": "block"
           },
           {
             "type": "command",
             "command": "bash $HOME/.claude/hooks/commit-policy-gate.sh",
-            "timeout": 5
+            "timeout": 15,
+            "onFailure": "block"
           },
           {
             "type": "command",
             "command": "bash $HOME/.claude/hooks/block-raw-git.sh",
-            "timeout": 5
+            "timeout": 15,
+            "onFailure": "block"
           },
           {
             "type": "command",
             "command": "bash $HOME/.claude/hooks/sim-boot-guard.sh",
-            "timeout": 5
+            "timeout": 15,
+            "onFailure": "block"
           },
           {
             "type": "command",
             "command": "bash $HOME/.claude/hooks/track-bash-edit.sh pre",
+            "timeout": 5
+          },
+          {
+            "type": "command",
+            "command": "bash $HOME/.claude/hooks/test-pipefail.sh",
             "timeout": 5
           }
         ]
@@ -86,7 +97,8 @@
           {
             "type": "command",
             "command": "bash $HOME/.claude/hooks/protect-read.sh",
-            "timeout": 10
+            "timeout": 15,
+            "onFailure": "block"
           }
         ]
       },
@@ -96,7 +108,8 @@
           {
             "type": "command",
             "command": "bash $HOME/.claude/hooks/env-guard.sh",
-            "timeout": 5
+            "timeout": 15,
+            "onFailure": "block"
           }
         ]
       },
@@ -105,7 +118,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash $HOME/.claude/hooks/protect-secrets.sh"
+            "command": "bash $HOME/.claude/hooks/protect-secrets.sh",
+            "onFailure": "block"
           }
         ]
       },
@@ -114,7 +128,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "bash $HOME/.claude/hooks/freeze.sh"
+            "command": "bash $HOME/.claude/hooks/freeze.sh",
+            "onFailure": "block"
           }
         ]
       },
@@ -124,7 +139,8 @@
           {
             "type": "command",
             "command": "bash $HOME/.claude/hooks/plan-ssot-gate.sh",
-            "timeout": 5
+            "timeout": 15,
+            "onFailure": "block"
           }
         ]
       }
@@ -156,7 +172,7 @@
           {
             "type": "command",
             "command": "bash $HOME/.claude/hooks/pre-compact.sh",
-            "timeout": 10
+            "timeout": 20
           }
         ]
       }

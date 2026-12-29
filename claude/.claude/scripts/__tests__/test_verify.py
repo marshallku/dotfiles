@@ -1,0 +1,134 @@
+"""verify.py receipts against real Git repositories, and the hook that keeps a piped test run's status."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+CLAUDE = Path(__file__).resolve().parents[2]
+VERIFY = CLAUDE / "scripts/verify.py"
+PASS, FAIL = [sys.executable, "-c", "pass"], [sys.executable, "-c", "raise SystemExit(3)"]
+
+
+class Isolated(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(os.path.realpath(self.temp.name))
+        (self.root / "home/.claude/state").mkdir(parents=True)
+        self.env = {**os.environ, "HOME": str(self.root / "home"), "GIT_CONFIG_GLOBAL": os.devnull}
+
+
+class ReceiptTests(Isolated):
+    def setUp(self):
+        super().setUp()
+        self.repo = self.root / "repo"
+        self.repo.mkdir()
+        self.git("init", "-q")
+        (self.repo / "code.py").write_text("x = 1\n")
+        (self.repo / "other.py").write_text("y = 1\n")
+        self.git("add", ".")
+        self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init")
+        (self.repo / "code.py").write_text("x = 2\n")
+        self.git("add", "code.py")
+
+    def git(self, *args):
+        subprocess.run(["git", *args], cwd=self.repo, env=self.env, check=True, capture_output=True)
+
+    def verify(self, *args, cwd=None):
+        return subprocess.run([sys.executable, "-I", str(VERIFY), *args], cwd=cwd or self.repo, env=self.env,
+                              text=True, capture_output=True)
+
+    def status(self):
+        return self.verify("status").returncode
+
+    def test_exit_status_and_failure_lines_survive_the_summary(self):
+        noisy = "print('FAILED early_test'); [print('noise', i) for i in range(200)]; raise SystemExit(7)"
+        result = self.verify("run", "--tail", "2", "--", sys.executable, "-c", noisy)
+        self.assertEqual(result.returncode, 7)
+        self.assertIn("FAILED early_test", result.stdout)
+        self.assertNotIn("noise 150", result.stdout)
+        self.assertEqual(self.verify("run", "--sh", "exit 4 | cat").returncode, 4)
+        self.assertEqual(self.verify("run", "--", "no-such-program-here").returncode, 127)
+
+    def test_receipt_covers_only_the_content_it_ran_on(self):
+        self.assertEqual(self.status(), 2)
+        self.verify("run", "--", *PASS)
+        self.assertEqual(self.status(), 0)
+        (self.repo / "other.py").write_text("y = 2\n")
+        self.assertEqual(self.status(), 0, "an unstaged file is not part of the commit")
+        (self.repo / "code.py").write_text("x = 3\n")
+        self.git("add", "code.py")
+        self.assertEqual(self.status(), 2)
+
+    def test_unstaged_edit_to_a_staged_file_is_not_the_staged_content(self):
+        (self.repo / "code.py").write_text("x = 3\n")
+        self.verify("run", "--", *PASS)
+        self.assertEqual(self.status(), 2)
+
+    def test_newest_run_of_each_check_decides(self):
+        flag = self.root / "flag"
+        check = [sys.executable, "-c", f"import os; raise SystemExit(0 if os.path.exists({str(flag)!r}) else 1)"]
+        self.verify("run", "--", *PASS)
+        self.verify("run", "--", *check)
+        self.assertEqual(self.status(), 1, "another check's pass must not hide this failure")
+        flag.touch()
+        self.verify("run", "--", *check)
+        self.assertEqual(self.status(), 0)
+
+    def test_content_that_changes_during_the_run_earns_nothing(self):
+        result = self.verify("run", "--", sys.executable, "-c", "open('other.py', 'w').write('y = 9')")
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(self.status(), 2)
+
+    def test_a_run_in_another_worktree_covers_the_same_content(self):
+        linked = self.root / "linked"
+        self.git("worktree", "add", "-q", str(linked))
+        linked.joinpath("code.py").write_text("x = 2\n")
+        self.verify("run", "--", *FAIL, cwd=linked)
+        self.assertEqual(self.status(), 1)
+
+
+class PipefailHookTests(Isolated):
+    def hook(self, command):
+        result = subprocess.run(["bash", str(CLAUDE / "hooks/test-pipefail.sh")], text=True, capture_output=True,
+                                input=json.dumps({"tool_name": "Bash", "tool_input": {"command": command, "timeout": 5}}),
+                                env=self.env, cwd=self.root)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout).get("hookSpecificOutput", {})
+
+    def test_piped_failure_is_no_longer_a_success(self):
+        script = self.root / "test.sh"
+        script.write_text("echo 'it broke'; exit 5\n")
+        command = f"bash {script} 2>&1 | tail -1"
+        self.assertEqual(subprocess.run(["bash", "-c", command], capture_output=True).returncode, 0)
+        updated = self.hook(command)["updatedInput"]
+        self.assertEqual(updated["timeout"], 5, "the rest of the call is kept")
+        self.assertEqual(subprocess.run(["bash", "-c", updated["command"]], capture_output=True).returncode, 5)
+
+    def test_which_commands_are_rewritten(self):
+        rewritten = ("cargo test -p x 2>&1 | tail -5", "cargo test \\\n | tail -3", "pnpm run test:unit | cat",
+                     "cd a && RUST_LOG=x timeout 60 cargo test | grep -E '^test'", "x=$(go test ./... | tail -1)",
+                     "python3 -m unittest discover | tail", "bash ios/scripts/e2e.sh build | tail -3; echo $?")
+        early = ("cargo test | head -5", "cargo test | grep -m1 FAILED", "cargo test | tail; git log | head -1")
+        untouched = ("grep -n test foo.sh | tail", "cat e2e.sh | sort", "echo 'cargo test | tail'", "cargo test; ls | tail",
+                     "ssh h 'cargo test | tail'", "set -o pipefail; cargo test | tail", "cargo test || true",
+                     "cat > f <<'E'\ncargo test | tail\nE", "echo \"unbalanced | cargo test | tail")
+        for command in rewritten:
+            with self.subTest(command):
+                self.assertIn("updatedInput", self.hook(command))
+        for command in early:
+            with self.subTest(command):
+                out = self.hook(command)
+                self.assertNotIn("updatedInput", out)
+                self.assertIn("verify.py", out["additionalContext"])
+        for command in untouched:
+            with self.subTest(command):
+                self.assertEqual(self.hook(command), {})
+
+
+if __name__ == "__main__":
+    unittest.main()

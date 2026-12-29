@@ -472,6 +472,28 @@ LATER_ROUND_RULES="From round 2 on, a CRITICAL is allowed only for (a) an earlie
 A further edge case of a problem class already raised (another syntax variant, another rare ordering, another extreme value) is one INFORMATIONAL line: \"class remains: <class>\". It tells the author to change approach; it does not block.
 An item the author marks OWNER-DECISION goes under ## OWNER DECISION, not CRITICAL, unless the response misstates the code."
 
+# What verify.py recorded for exactly this staged content. Kept out of CONTEXT_SECTION: that is
+# hashed into the review's identity, and a new receipt must not restart the rounds.
+build_evidence_section() {
+    [[ "$MODE" == staged ]] || return 0
+    local receipts status=0
+    receipts=$(python3 -I "$(dirname "$0")/verify.py" status --repo "$REVIEW_REPO_ROOT" 2>/dev/null) || status=$?
+    [[ "$status" -le 2 && -n "$receipts" ]] || receipts="(verify.py status failed; no evidence available)"
+    cat <<EOF
+
+--- VERIFICATION RECEIPTS (recorded by the harness for this staged content, not claimed by the author) ---
+${receipts}
+--- END RECEIPTS ---
+A FAIL line, or a command that cannot detect the change, is evidence against the author's test claims. A missing receipt is not a defect by itself: say what is unverified in the summary.
+EOF
+}
+
+# Defects that came back to their author were mostly these three, which a diff alone does not show.
+BLIND_SPOTS="Answer these three in one line each under ## Summary; a real defect you find this way is CRITICAL as usual:
+1. The largest input this code meets in real use: memory, time, queries, output size.
+2. Who depends on the behaviour that changed (callers, stored data, other platforms, scripts) and whether each still works.
+3. What only shows in a real run (environment, permissions, PATH, timing), and whether a receipt or the context shows it was run."
+
 build_history_section() {
     cat <<EOF
 
@@ -499,6 +521,7 @@ Snapshot: ${REVIEW_TREE}. Use git show <snapshot>:<path> if the working tree dif
 --- CHANGES SINCE PREVIOUS REVIEW ---
 ${DELTA}
 --- END CHANGES ---
+$(build_evidence_section)
 Return the AGENTS.md review contract and exact VERDICT line.
 EOF
 }
@@ -517,6 +540,8 @@ For repository status use \`git status --short -uno\`; full untracked listings a
 ${FOCUS_LINE}
 ${CONTEXT_SECTION}
 ${INTENT_CHECK}
+${BLIND_SPOTS}
+$(build_evidence_section)
 
 --- DIFF ---
 ${DIFF}

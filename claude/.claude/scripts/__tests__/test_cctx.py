@@ -100,6 +100,27 @@ class CctxTests(unittest.TestCase):
         self.assertIn("NEEDLE is here", out)
         self.assertEqual(out.count("NEEDLE is here"), 5, "every matching prompt is shown")
 
+    def test_origin_decides_who_wrote_a_message(self):
+        def message(text, kind=None, **fields):
+            return {**claude_user(text), **({"origin": {"kind": kind}} if kind else {}), **fields}
+
+        def queued(text, kind):
+            return {"type": "attachment", "timestamp": "2026-12-01T00:00:00Z",
+                    "attachment": {"type": "queued_command", "prompt": text, "origin": {"kind": kind}}}
+
+        write_jsonl(self.home / ".claude/projects/-w-app/99997777-0000-0000-0000-000000000007.jsonl", [
+            message("<command-name>/goal</command-name>\n<command-args>ship it</command-args>"),
+            message('A session-scoped Stop hook is now active with condition: "ship it". Briefly acknowledge the goal'),
+            message("typed at the prompt", "human"),
+            message("a peer's report", "peer", isMeta=True),
+            message("summary of the conversation", isCompactSummary=True),
+            queued("typed while it worked", "human"),
+            queued("a task finished", "task-notification"),
+            message("<command-name>/model</command-name>\n<command-args></command-args>"),
+        ])
+        prompts = json.loads(self.cctx("prompts", "9999", "--json").stdout)["all"]
+        self.assertEqual([p["text"] for p in prompts], ["/goal ship it", "typed at the prompt", "typed while it worked"])
+
     def test_nothing_found_exits_one(self):
         self.assertEqual(self.cctx("find", "no-such-thing").returncode, 1)
 

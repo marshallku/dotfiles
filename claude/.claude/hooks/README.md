@@ -169,6 +169,13 @@ started python on every call skip it when the command cannot commit (no `save.sh
 `protect-read` (~35 ms) keeps running its python policy on every call: a recursive walk rooted
 above a protected path never names it, so no substring test can skip it safely.
 
+**A gate that breaks must block.** By default Claude Code runs the tool call when a PreToolUse hook is
+missing, crashes (any exit but 0 or 2) or times out. Every gate is registered with
+`"onFailure": "block"`; a hook that decides nothing says `# @on-failure: open`, and
+`scripts/hook-contract.py` reports any other. Reproduced on 2.1.358 for a missing file, a timeout and
+`exit 1`. A hook that exits 0 with plain text still lets the call through. If a broken `_lib.sh`
+blocks every tool, repair it from another terminal.
+
 Every registered hook declares its event on line 2 — `# @hook-event: Stop`, or
 `# @hook-event: PreToolUse=pre PostToolUse=post` when the argument picks the mode.
 `scripts/hook-contract.py` checks settings.json against those lines (test + trip wire).
@@ -179,6 +186,7 @@ transcript itself now).
 | Hook | Event | Matcher | Purpose |
 |---|---|---|---|
 | `careful-with-judge.sh` | PreToolUse | Bash | Dangerous commands → deny or flagged, **never ask** (a prompt stalls autonomous loops; a deny with a reason lets the agent adapt). Recursive deletes are judged by `_rm_policy.py`, which walks the command like the shell (cd and `&&`/`||`/subshell outcomes, variables, mktemp, `bash -c`, `ssh`, `trap`, heredocs, `find -exec/-delete`) and resolves each operand: catastrophic roots deny, temp/scratch/build artifacts allow, the rest run and are recorded as `flagged`; a failing classifier denies. Plain force push (`--force`, `-f`, `+ref`; found by the same walker, so the words in a commit message or prompt do not count) denies — use `--force-with-lease`. DROP/TRUNCATE, `git reset --hard`, `kubectl delete`, docker prune are flagged. Read flagged commands in `harness-report.sh` ("Flagged", last 24h). **Blocked nothing until 2026-11-14** (top-level decision shape, see below). |
+| `test-pipefail.sh` | PreToolUse | Bash | Prefix a piped test run with `set -o pipefail` so its failure is reported (see "Test evidence"). Decides nothing, fails open. Opt-out: `test-pipefail-disabled` |
 | `freeze.sh` | PreToolUse | Edit/Write | Block edits outside `~/.claude/freeze-dir.txt` scope (night-agent sandbox). Without that file it exits before sourcing `_lib.sh` or reading stdin |
 | `protect-secrets.sh` | PreToolUse | Edit/Write | Deny writes to `.env*` (templates `.env.example/.sample/.template` allowed), `.secrets`, `credentials`, `*.pem`, `*.key`, `id_rsa*`, `.ssh/`. Bash writes are not covered. |
 | `env-guard.sh` | PreToolUse | Bash/PowerShell/Read/Grep | Keep environment secrets out of transcripts: deny calls that would print them (`env`, `cat .env`, `echo $TOKEN`) and name the `sv ls` / `sv get NAME` to run instead; commands that only use a secret pass. The judging is `sv hook` ([marshallku/sv](https://github.com/marshallku/sv)), which works from the command text and the owner's `sv hide` list. `sv allow` needs a person in a terminal. A failing `sv` denies everything; a missing one denies only text that looks like a dump, so its install script can still repair it. Prevents accidents only: `python -c`, `set -x`, `docker exec … env` are not seen. Codex gets it through `bridge.py` |
@@ -193,13 +201,13 @@ transcript itself now).
 | `track-bash-edit.sh` | PreToolUse + PostToolUse | Bash | `pre` stamps the start time; `post` sends repository files the command changed (mtime ≥ stamp, `git ls-files -m -o`) to the dirty log and to `post-typecheck.sh` (once). Skips subagents, scratchpad and file-moving git commands (pull/checkout/rebase…). Exists because heredoc/sed edits bypassed every Edit/Write sensor. |
 | `comment-guard.sh` | PostToolUse | Edit/Write (Bash via `track-bash-edit.sh`) | Comment sensor for the CLAUDE.md comment policy. `scripts/comment_guard.py` (tree-sitter through `uv run --script`, pinned `tree-sitter-language-pack`) extracts the comments a file gained since HEAD (untracked files count whole) in Rust, TS/JS, Go, Bash and Python and reports those with high-precision hits: review/plan references (`codex round 2`, `[P2]`, `(C2b)`, `docs/plans/`), history (`previously`, `HISTORY`), escape hatches (`for now`, placeholder, untracked TODO, a comment on `todo!()`), commented-out code (the body parses as code; Bash, where prose parses too, by code-only shapes), step narration, banners, emphasis, restating the next line. Each finding goes back once per session (`state/comment-guard/<session>.json`, 7-day GC); directives (`eslint-disable`, `nolint`, `SAFETY:`, `shellcheck`, PEP 723 headers) and doc comments are never flagged for length. Never blocks and never touches the index. Measured 2026-11-22: precision 0.86 / recall 0.67 on 98 held-out comments, 0.95 precision on agent-written code; 50–80 ms with a warm uv cache. Track-bash-edit runs it in parallel with the type check. Logs `checked` / `skip` (no_uv, disabled) / `error` (timeout, exit) plus a daily `heartbeat`. Opt-out: `comment-guard-disabled` |
 | `post-typecheck.sh` | PostToolUse | Edit/Write | **The computational sensor.** Runs the project's `tsc --noEmit` / `rust_lints.py check --worktree` (clippy with the personal lint set; falls back to `cargo check` when clippy or the script is unavailable) / `go vet ./...` once per edit and feeds errors back as `additionalContext`. Rust lint hits on the edited file's changed lines are logged as `lint`, not `fail`, so `fail` keeps counting compile errors; a file no default target compiles is `skip reason=not_compiled`. Requires a *local* `tsc` (walks up for workspace hoisting) — bare `npx tsc` resolves to an unrelated binary and silently reports clean. Yarn PnP projects (`.pnp.cjs`) run `yarn tsc --incremental` with build info cached in `~/.cache/post-typecheck` once `yarn bin tsc` resolves. Unchecked file types record one `heartbeat` event a day. Logs every outcome (pass/fail/skip/timeout/checker_error) to the event ledger. **Was silently dead 2026-04-21 → 2026-08-31**: `set -e` + an unguarded pipefail pipeline killed it on the error path only. Runs without `set -e` now — do not re-add it. Opt-out: `post-typecheck-disabled` |
-| `session-start.sh` | SessionStart | — | GC stale state files (incl. `intent-active-*` older than 7d); rotate `hooks-debug.log` + the two JSONL ledgers; after compaction, re-inject the `pre-compact.sh` snapshot. The handoff is no longer injected (it duplicated Claude Code's gitStatus) |
+| `session-start.sh` | SessionStart | — | GC stale state files (incl. `intent-active-*` older than 7d); rotate `hooks-debug.log` + the two JSONL ledgers; after compaction, re-inject the `pre-compact.sh` snapshot: what the owner typed word for word (the first message and the newest that fit, from `cctx.py prompts --digest`), git state, the work-unit gate. Over 10,000 characters Claude Code would show only a preview, so it is capped. The handoff is no longer injected (it duplicated Claude Code's gitStatus) |
 | `contract-inject.sh` | UserPromptSubmit | — | On `/goal`·`/loop` activation, inject the per-work-unit autonomous-loop contract as additionalContext so the user need not retype it (non-blocking). Opt-out: `contract-inject-disabled` |
 | `skill-route.sh` | UserPromptSubmit | — | A prompt of up to 40 characters that matches a route in the private `~/.claude/skill-routes` (`<regex>\t<skill>`, see `skill-routes.example`) gets an additionalContext naming the installed skill to invoke. Natural-language "PR 올려줘" reached ship-pr 17 of 40 times on the work Mac; the improvised rest skipped its evidence step. Slash commands, long prompts and skills not installed for the receiving runtime (Claude: `~/.claude/skills`, project `.claude/skills`; Codex via the bridge: `~/.agents/skills`, `~/.codex/skills`) pass untouched; plugin skills are not routed. Opt-out: `skill-route-disabled` |
 | `verification-gate.sh` | Stop | — | Block stop once/session when code changed but no test/e2e/run/deploy command was actually executed this session (scans executed Bash commands, not output text; excludes build/typecheck). Single-shot, so a genuinely-N/A change is handled by stating the reason once. Opt-out: `verify-gate-disabled` |
 | `session-size.sh` | Stop | — | After this session committed through `~/save.sh` (its save ledger, `~/.claude/state/save-ledger.jsonl`, records `CLAUDE_CODE_SESSION_ID`, repo and sha on every successful commit+push), in a session whose latest turn re-read more than `SESSION_SIZE_NUDGE_TOKENS` (300k), show the user one `systemMessage` suggesting a fresh session for the next unit (handoff already written). Never blocks. Opt-out: `session-size-disabled` |
 | `auto-handoff.sh` | Stop | — | Capture git status + branch + recent log to `~/.claude/handoffs/latest.md` and `repo-<hash>.md` for the next session in that repo; skips the write when only the time line would change |
-| `harness-report.sh --tripwire` | SessionStart | — | Trip wires over the two ledgers: codex spend >2x the 6-day mean, a sensor erroring/timing out, a component that used to emit events going silent for 7d (post-typecheck only when the machine edited files that week), and install drift (hook files missing vs the dotfiles source, settings.json referencing missing hooks or diverged from dotfiles, a hook registered under an event its `# @hook-event:` header does not declare (`scripts/hook-contract.py`), settings.json changed in the dotfiles working tree but not committed (compared as JSON, so Claude Code's key reorders stay quiet), macOS LaunchAgents pointing at deleted `~/.claude` files). Silent unless something trips; every trip is logged with its reasons. Opt-out: `tripwire-disabled` |
+| `harness-report.sh --tripwire` | SessionStart | — | Trip wires over the two ledgers: codex spend >2x the 6-day mean, a sensor whose usual result in 24h is an error or timeout (25% of checks), a tool a hook needs that is not installed (`sv`, `uv`), a component that used to emit events going silent for 7d (post-typecheck only when the machine edited files that week), and install drift (hook files missing vs the dotfiles source, settings.json referencing missing hooks or diverged from dotfiles, a hook registered under an event its `# @hook-event:` header does not declare (`scripts/hook-contract.py`), settings.json changed in the dotfiles working tree but not committed (compared as JSON, so Claude Code's key reorders stay quiet), macOS LaunchAgents pointing at deleted `~/.claude` files). The same conditions are shown once a day, not in every session. Silent unless something trips; every trip is logged with its reasons. Opt-out: `tripwire-disabled` |
 
 ## Comment review — scripts/comment_review.py
 
@@ -271,6 +279,27 @@ skips macro-expanded code. `rust_lints.py template` prints `[workspace.lints]`, 
 `clippy.toml` for repos that want CI enforcement. Rules and incidents: `profile/110-rust-patterns.md`.
 Measured 2026-12-08: warm edit-time run 0.6–1.1 s on tmx and blog; the first run in a repo re-lints
 once (16 s on blog) because `CLIPPY_CONF_DIR` is fingerprinted.
+
+## Test evidence — verify.py and test-pipefail.sh
+
+`cargo test | tail -5` exits with `tail`'s status, so a failed run comes back as a success. Two layers:
+
+- `test-pipefail.sh` (PreToolUse Bash) rewrites such a call to start with `set -o pipefail`
+  (`updatedInput`). `_test_pipe.py` decides from the program each stage runs. It leaves a command
+  alone when a stage may stop reading (`head`, `grep -q`/`-m`), because the writer's SIGPIPE would
+  read as a failure, and points to `verify.py` instead. Not seen: a pipe inside `ssh host '…'`, and
+  `cargo test > log; tail log`. The shell still returns the status of the last
+  command, so in `cargo test | tail; echo done` the failure is lost as it is without the pipe. A deny from any other hook still wins (reproduced on 2.1.358).
+- `scripts/verify.py run -- <command>` owns the run: real exit status, short summary, full log, and a
+  receipt in `~/.claude/state/verify/<repo>/` holding the working tree's id before the run (none if
+  the tree changed meanwhile). `verify.py status` lists the receipts whose tree has the staged
+  content in every staged path; the newest run of each command counts. The key is the git common
+  directory, so a check run in one worktree covers the same content staged in another.
+
+`codex-review.sh` puts that list in every staged review prompt, so the reviewer reads recorded
+results and not the author's claims. It never blocks: many repositories have checks that fail for
+unrelated reasons, and a gate there would teach agents to skip the tool. A receipt is a file the
+agent could forge; it guards against misreading, not against lying.
 
 ## Codex Lens — mods/codex-lens
 

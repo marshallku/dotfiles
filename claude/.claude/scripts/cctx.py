@@ -6,10 +6,11 @@
   cctx.py find TEXT [--since DAYS] [--all] [--json]
       sessions whose typed prompts contain TEXT (a PR URL, a ticket id, a phrase), with the
       matching prompt and the command that resumes the session
-  cctx.py prompts ID [--json]
-      every prompt the owner typed in one session (ID or a unique prefix)
+  cctx.py prompts ID [--json | --digest CHARS]
+      every prompt the owner typed in one session (ID or a unique prefix); --digest keeps the first
+      one and the newest that fit in CHARS characters; a cut message says how much is missing
 
-Only what a person typed counts: tool results, system reminders, hook feedback, command wrappers
+Only what a person typed counts, messages sent while a turn ran included: tool results, system reminders, hook feedback, command wrappers
 and sidechains are skipped, and sessions a program started (`claude -p`, `codex exec`: reviews,
 plugins) are left out unless --all. Reads ~/.claude/projects/*/*.jsonl and
 ~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl, files modified within --since days (default 14).
@@ -21,6 +22,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import time
 
@@ -33,6 +35,8 @@ NOISE_PREFIXES = (
     "# AGENTS.md instructions", "<permissions instructions>", "<user_instructions>",
     "<system_instructions>", "<environment_context>", "<turn_aborted>",
     "Base directory for this skill:",  # a skill's body injected after /skill or the Skill tool
+    "This session is being continued from a previous conversation", "Another Claude session sent a message:",
+    "[SYSTEM NOTIFICATION", "[Cross-session delivery",
     "A session-scoped Stop hook is now active",  # /goal activation; typed_text() keeps its goal
 )
 
@@ -45,10 +49,17 @@ GOAL_PREFIX = "A session-scoped Stop hook is now active with condition: \""
 GOAL_SUFFIX = "\". Briefly acknowledge the goal"
 
 
+COMMAND_RE = re.compile(r"<command-name>(/[^<]*)</command-name>.*?<command-args>(.*?)</command-args>", re.S)
+
+
 def typed_text(text):
     """What the owner typed, or "" for harness text. A /goal activation message wraps the goal the
-    owner typed in harness prose: keep only the quoted condition."""
+    owner typed in harness prose: keep only the quoted condition. A slash command counts when the
+    owner gave it arguments."""
     stripped = text.strip()
+    command = COMMAND_RE.search(stripped) if stripped.startswith(("<command-name>", "<command-message>")) else None
+    if command and command.group(2).strip():
+        return f"{command.group(1).strip()} {command.group(2).strip()}"
     if stripped.startswith(GOAL_PREFIX):
         end = stripped.find(GOAL_SUFFIX, len(GOAL_PREFIX))
         return stripped[len(GOAL_PREFIX):end].strip() if end > 0 else ""
@@ -83,12 +94,27 @@ def claude_session(path, include_all):
     session = {"tool": "claude", "id": path.stem, "cwd": "", "prompts": [], "automated": False,
                "path": str(path), "last": path.stat().st_mtime}
     for record in read_jsonl(path):
-        if record.get("type") != "user" or record.get("isSidechain"):
+        if record.get("isSidechain"):
+            continue
+        attachment = record.get("attachment") or {}
+        if record.get("type") == "attachment" and attachment.get("type") == "queued_command":
+            origin, content = attachment.get("origin") or {}, attachment.get("prompt")
+            if origin.get("kind") != "human":
+                continue
+        elif record.get("type") == "user":
+            origin, content = record.get("origin") or {}, (record.get("message") or {}).get("content")
+        else:
             continue
         session["cwd"] = session["cwd"] or record.get("cwd", "")
         if record.get("entrypoint") not in (None, "cli"):
             session["automated"] = True
-        text = typed_text(claude_text((record.get("message") or {}).get("content")))
+        # Claude Code names who sent a message; transcripts from before it did rely on NOISE_PREFIXES.
+        if origin.get("kind", "human") != "human" or record.get("isCompactSummary"):
+            continue
+        text = typed_text(claude_text(content))
+        # /goal is recorded twice: the command, then its activation message quoting the goal.
+        if text and session["prompts"] and session["prompts"][-1]["text"] == f"/goal {text}":
+            continue
         if text:
             session["prompts"].append({"ts": record.get("timestamp", ""), "text": text})
     if session["automated"] and not include_all:
@@ -219,6 +245,30 @@ def cmd_find(args):
     return 0 if hits else 1
 
 
+def cut_middle(text, limit):
+    """Both ends of a long message: the request opens it and its last constraints close it."""
+    if len(text) <= limit:
+        return text
+    half = limit // 2
+    return f"{text[:half]} […{len(text) - 2 * half} characters cut…] {text[-half:]}"
+
+
+def digest(prompts, budget):
+    """The first prompt and the newest ones that fit in budget characters, oldest first. One message
+    gets at most a third of the budget, so a pasted document cannot push out the others."""
+    lines = [f"- {p['ts'][:16]} " + cut_middle(p["text"], budget // 3).replace("\n", "\n  ") for p in prompts]
+    if not lines:
+        return ""
+    kept, left = [], budget - len(lines[0]) - 1
+    for line in reversed(lines[1:]):
+        if len(line) + 1 > left:
+            break
+        kept.append(line)
+        left -= len(line) + 1
+    skipped = len(lines) - 1 - len(kept)
+    return "\n".join([lines[0], *([f"- ({skipped} earlier messages left out)"] if skipped else []), *reversed(kept)])
+
+
 def cmd_prompts(args):
     # Any age: an id found by `find --since 400` must open. The id is in the file name, so only
     # those files are read.
@@ -230,6 +280,9 @@ def cmd_prompts(args):
     session = matches[0]
     if args.json:
         print(json.dumps({**summary(session), "all": session["prompts"]}, ensure_ascii=False, indent=1))
+        return 0
+    if args.digest:
+        print(digest(session["prompts"], args.digest))
         return 0
     print(f"{session['tool']} {session['id']}  {session['cwd']}  → {resume_command(session)}")
     for p in session["prompts"]:
@@ -254,6 +307,7 @@ def main(argv=None):
             p.add_argument("text")
         if name == "prompts":
             p.add_argument("id")
+            p.add_argument("--digest", type=int, default=0, metavar="CHARS")
     args = parser.parse_args(argv)
     return {"sessions": cmd_sessions, "find": cmd_find, "prompts": cmd_prompts}[args.command](args)
 

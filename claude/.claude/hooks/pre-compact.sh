@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # @hook-event: PreCompact
-# PreCompact hook: snapshot the git state and a standing-gate reminder to a session-scoped file
+# PreCompact hook: snapshot the owner's own messages, the git state and a standing-gate reminder to
+# a session-scoped file
 # that session-start.sh re-injects on SessionStart(source=compact), because contract-inject.sh
 # injects the loop contract only on the starting prompt. Also refreshes handoffs/latest.md.
 #
@@ -57,6 +58,24 @@ EOF
     [ -n "$HANDOFF_TMP" ] && handoff_publish "$HANDOFF_TMP" "$CWD"
 fi
 
+# Claude Code hands the model only a 2,000-character preview of a hook context over 10,000
+# characters, so both variable parts are capped.
+GIT_CONTEXT=$(printf '%s' "$GIT_BLOCK" | awk 'cut { next } { n += length($0) + 1 } n > 2500 { print "(cut)"; cut = 1; next } { print }')
+if [[ "$GIT_CONTEXT" == *"(cut)" ]] && [ $(( $(printf '%s' "$GIT_CONTEXT" | grep -c '^```') % 2 )) -eq 1 ]; then
+    GIT_CONTEXT="$GIT_CONTEXT"$'\n```'
+fi
+OWNER_MESSAGES=$(python3 -I "$(dirname "$0")/../scripts/cctx.py" prompts "$SESSION" --digest 6000 2>/dev/null) || OWNER_MESSAGES=""
+OWNER_BLOCK=""
+if [ -n "$OWNER_MESSAGES" ]; then
+    hook_event pre-compact owner_messages chars="${#OWNER_MESSAGES}"
+    OWNER_BLOCK="### What the owner typed in this session, word for word
+The summary above may paraphrase these. A cut or left-out message says so. Later messages override earlier ones, and some are already done.
+$OWNER_MESSAGES
+"
+else
+    hook_event pre-compact skip reason=no_owner_messages
+fi
+
 # Atomic write of the re-inject snapshot (mktemp in the same dir + mv). Kept until
 # GC'd by session-start.sh — deliberately not consumed-and-deleted so a crash
 # between compaction and the next SessionStart still leaves the recovery artifact.
@@ -71,7 +90,8 @@ The conversation was just compacted; earlier turns may be gone. If you were
 mid-task, resume from the git state below — do not restart work already
 reflected here.
 
-$GIT_BLOCK
+$OWNER_BLOCK
+$GIT_CONTEXT
 
 ### Standing work-unit gate
 If you were driving an autonomous loop or a non-trivial change, the gate still
