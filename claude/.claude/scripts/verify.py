@@ -95,6 +95,15 @@ def summarize(log, failed, tail):
         print(clip(line))
 
 
+def notify_lever():
+    command = [sys.executable, "-I", str(Path(__file__).resolve().parent / "lever-status.py"), "push"]
+    try:
+        subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+    except OSError as error:
+        print(f"[verify] Lever not updated: {error}", file=sys.stderr)
+
+
 def cmd_run(args):
     if bool(args.sh) == bool(args.command):
         print("[verify] give either --sh '<line>' or -- <command>", file=sys.stderr)
@@ -130,6 +139,7 @@ def cmd_run(args):
         temporary = directory / f".{name}.tmp"
         temporary.write_text(json.dumps(receipt, ensure_ascii=False) + "\n", encoding="utf-8")
         temporary.replace(directory / f"{name}.json")
+        notify_lever()
     summarize(log, status != 0, args.tail)
     note = "" if stable or not repo else " · code changed while it ran, so this covers nothing: run it again"
     print(f"[verify] {'PASS' if status == 0 else 'FAIL'} exit={status} {elapsed:.1f}s · {clip(shown)}{note}\n"

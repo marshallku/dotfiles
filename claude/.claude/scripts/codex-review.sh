@@ -562,11 +562,20 @@ PROMPT_FILE=$(mktemp /tmp/codex-review-prompt.XXXXXX)
 STDOUT_FILE=$(mktemp /tmp/codex-review-stdout.XXXXXX)
 printf '%s' "$PROMPT" > "$PROMPT_FILE"
 
+# Best-effort and detached from our output, so a caller reading it never waits for Lever.
+lever_status() {
+    (sleep "$1"; python3 -I "$(dirname "$0")/lever-status.py" push) </dev/null >/dev/null 2>&1 &
+}
+
+# codex-exec.sh writes the run's status file just after it starts.
+LEVER_START_DELAY=3
+
 run_review() {
     local mode="$1"
     local -a rargs=(--thread-key "$THREAD_KEY")
     [[ "$mode" == "resume" ]] && rargs+=(--resume)
     : > "$STDOUT_FILE"
+    lever_status "$LEVER_START_DELAY"
     set +e
     CODEX_REVIEW_ID="$THREAD_KEY" CODEX_REVIEW_UNIT="$CONTEXT_HASH" CODEX_REVIEW_ROUND="$ROUND" CODEX_REVIEW_SNAPSHOT="$REVIEW_TREE" \
     "$RUNNER" --prompt-file "$PROMPT_FILE" --timeout "$TIMEOUT" \
@@ -574,6 +583,7 @@ run_review() {
         >"$STDOUT_FILE"
     STATUS=$?
     set -e
+    lever_status 0
     OUTPUT=$(cat "$STDOUT_FILE")
 }
 
