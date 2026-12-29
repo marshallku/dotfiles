@@ -91,6 +91,8 @@ print(json.dumps({"type":"result", "subtype":"success", "session_id":session,
         coctl.chmod(0o755)
         self.env = dict(os.environ, HOME=str(self.home), PATH=f"{self.bin}:{os.environ['PATH']}",
                         PROMPT_CAPTURE=str(self.root / "prompt"))
+        # rustup finds its toolchains under HOME.
+        self.env.setdefault("RUSTUP_HOME", str(Path.home() / ".rustup"))
         self.env.pop("HARNESS_REQUIRED_REVIEWER", None)
         self.git("init", "-q", "-b", "main")
         self.git("config", "user.email", "test@example.invalid")
@@ -513,7 +515,8 @@ print(json.dumps({"type":"result", "subtype":"success", "session_id":session,
 
     def test_verify_gate_counts_python_test_runners_behind_timeout(self):
         for i, command in enumerate(("cd ~/x && timeout 400 python3 -m unittest __tests__.test_review",
-                                     "timeout -k 5 60 python -m pytest -q", "python3 -m pytest")):
+                                     "timeout -k 5 60 python -m pytest -q", "python3 -m pytest",
+                                     "python3 ~/.claude/scripts/verify.py run -- ./check")):
             self.assertEqual(self.verify_gate(command, f"v{i}"), {}, command)
         self.assertEqual(self.verify_gate("python3 -m http.server", "v9")["decision"], "block")
 
@@ -525,6 +528,17 @@ print(json.dumps({"type":"result", "subtype":"success", "session_id":session,
             self.assertEqual(self.verify_gate(command, f"r{i}"), {}, command)
         for i, command in enumerate(("tabd daemon start", "cat vitest.config.ts", "bash scripts/build.sh")):
             self.assertEqual(self.verify_gate(command, f"n{i}")["decision"], "block", command)
+
+    def test_reviewer_sees_receipts_and_a_new_one_does_not_restart_the_rounds(self):
+        self.write("code.py", "answer = 42\n")
+        self.env["FAKE_VERDICT"] = "REVISE"
+        self.review("--session", "s1", "--context", "brief", status=1)
+        prompt = Path(self.env["PROMPT_CAPTURE"])
+        self.assertIn("no receipt covers the staged content", prompt.read_text())
+        self.run_cmd(["python3", str(ROOT / "scripts/verify.py"), "run", "--sh", "exit 3"])
+        self.review("--session", "s1", "--context", "brief", "--resume", status=1)
+        self.assertIn("round 2", prompt.read_text())
+        self.assertRegex(prompt.read_text(), r"FAIL exit=3 .*: exit 3")
 
     def test_verify_gate_ignores_scratchpad_notes_and_speaks_to_the_user(self):
         transcript = self.root / "scratch.jsonl"

@@ -59,22 +59,26 @@ fi
 
 # jq on a missing file prints a result and still exits non-zero, so `|| echo 0` would yield
 # "0\n0" and break `[ -gt ]`: gate on the file, then keep digits only.
-SENSOR_BROKEN=0
+# A big build misses the 25s budget now and then; the sensor is broken when that is the usual result.
+SENSOR_LINE=""
 if [ -f "$EVENTS" ]; then
-    SENSOR_BROKEN=$(jq -s -r --arg since "$DAY_AGO" '
-        [.[] | select(.ts >= $since and .component == "post-typecheck"
-                      and (.event == "checker_error" or .event == "timeout"))] | length
-    ' "$EVENTS" 2>/dev/null | head -n1 | tr -dc '0-9')
+    SENSOR_LINE=$(jq -s -r --arg since "$DAY_AGO" --argjson percent "${TRIPWIRE_SENSOR_PERCENT:-25}" '
+        [.[] | select(.ts >= $since and .component == "post-typecheck") | .event] as $e
+        | ([$e[] | select(. == "checker_error" or . == "timeout")] | length) as $broken
+        | ([$e[] | select(. == "pass" or . == "fail" or . == "lint")] | length) as $ran
+        | if $broken > 0 and ($broken * 100) >= (($broken + $ran) * $percent)
+          then "post-typecheck: \($broken) of \($broken + $ran) checks in 24h ended in checker_error/timeout — the sensor is failing, not passing"
+          else empty end
+    ' "$EVENTS" 2>/dev/null | head -n1)
 fi
-[ -z "$SENSOR_BROKEN" ] && SENSOR_BROKEN=0
-[ "$SENSOR_BROKEN" -gt 0 ] 2>/dev/null && TRIPS+=("post-typecheck hit ${SENSOR_BROKEN} checker_error/timeout in 24h — the sensor is failing, not passing")
+[ -n "$SENSOR_LINE" ] && TRIPS+=("$SENSOR_LINE")
 
 # A sensor whose tool is not installed records only skips, which the silence check reads as alive.
 MISSING_TOOL=""
 if [ -f "$EVENTS" ]; then
     MISSING_TOOL=$(jq -s -r --arg since "$DAY_AGO" '
         [.[] | select(.ts >= $since and .event == "skip"
-                      and ((.reason // "") | test("^(no_uv|no_go|no_cargo|missing_script)$")))]
+                      and ((.reason // "") | test("^(no_uv|no_go|no_cargo|missing_script|sv_missing|parser_failed)$")))]
         | group_by(.component + " " + .reason)
         | map("\(.[0].component) (\(.[0].reason) ×\(length))") | join(", ")
     ' "$EVENTS" 2>/dev/null | head -n1 | tr -d '\n')
@@ -168,6 +172,16 @@ fi
 
 if [ "$MODE" = "tripwire" ]; then
     [ ${#TRIPS[@]} -eq 0 ] && exit 0
+    # The same conditions once a day, not in every session: numbers move, so they are not compared.
+    SEEN="$STATE/tripwire-seen"
+    NEW=0
+    [ "$(head -n1 "$SEEN" 2>/dev/null)" = "$TODAY" ] || { printf '%s\n' "$TODAY" > "$SEEN" 2>/dev/null || true; }
+    while IFS= read -r condition; do
+        grep -qxF -- "$condition" "$SEEN" 2>/dev/null && continue
+        NEW=1
+        printf '%s\n' "$condition" >> "$SEEN" 2>/dev/null || true
+    done < <(printf '%s\n' "${TRIPS[@]}" | sed 's/[0-9][0-9]*/N/g')
+    [ "$NEW" -eq 1 ] || exit 0
     OUT="⚠️  Harness trip wire"
     for t in "${TRIPS[@]}"; do OUT="$OUT"$'\n'"  • $t"; done
     OUT="$OUT"$'\n'"  (detail: bash ~/.claude/scripts/harness-report.sh · mute: touch ~/.claude/state/tripwire-disabled)"

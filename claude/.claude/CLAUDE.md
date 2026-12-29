@@ -28,6 +28,8 @@ Non-negotiables (the short form of 900/910):
 - Early returns over nested conditionals; named constants over magic numbers; never swallow
   errors; no `console.log` in production (only `warn`/`error`); passive scroll/touch listeners.
 - Never commit code that does not build or whose tests fail.
+- The repository's existing code outranks the code conventions here and in the profile: where they
+  differ, follow the code and say so. Safety rules and the workflow below are not conventions.
 
 Comments (Rust, TS, Go, Bash, Python alike). Code explains itself through names, types and
 small functions; the default is no comment.
@@ -59,6 +61,7 @@ that reason), and why existing tests miss it. If you cannot answer, do not write
 - Edge cases come from the input domain of the changed code (empty, boundary, malformed, the
   error path, concurrent use), one table-driven test per contract, not one test per variant.
 - Test counts and mutation scores are not goals; never report them as progress.
+- A test that looks wrong or cannot be satisfied: stop and say so; never bend the code to fit it.
 
 ---
 
@@ -80,6 +83,13 @@ the why, the hook registry, the ledgers and the history of what broke are in
 All of them run through `~/.claude/scripts/codex-exec.sh`: stdout is the final message (parse
 `VERDICT:` there), stderr is progress; exit `0` ok · `1` REVISE · `2` error · `3` resume
 unavailable · `124` timeout.
+
+### Running tests
+
+Run checks as `python3 ~/.claude/scripts/verify.py run -- <command>` (or `run --sh '<line>'`), on the
+content you will stage. It prints a short summary, keeps the full log, exits with the command's real
+status and leaves a receipt that `/cross-review` shows the reviewer. Do not cut test output with
+`| tail` or `| head`: that reports a failed run as a success.
 
 ### Subagent models
 

@@ -95,6 +95,8 @@ if [ -f "$TRANSCRIPT" ]; then
             if (n == 0) return 0
             t1 = a[1]; t2 = a[2]; t3 = a[3]
             sub(/^.*\//, "", t1)           # ./bin/cargo -> cargo
+            # scripts/verify.py runs the check it is given and records the result.
+            if (seg ~ /(^|\/)verify\.py[[:space:]]+run([[:space:]]|$)/) return 1
             # extra user-supplied runners (exact first-token match)
             if (extra != "") { en = split(extra, ea, /[[:space:]]+/)
                 for (i=1;i<=en;i++) if (t1 == ea[i]) return 1 }

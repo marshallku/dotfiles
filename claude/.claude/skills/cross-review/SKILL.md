@@ -130,7 +130,9 @@ INTENT_MARKER="$HOME/.claude/state/intent-active-${SESSION_ID}-${REPO_HASH}.path
 "모든·항상·절대" 같은 절대적 요구에는 지원 범위(입력 형식, 문법, 값 범위)를 함께 적는다.
 리뷰어는 그 범위 밖 반례를 CRITICAL로 올리지 않는다.
 작성자의 자기 평가("안전하다", "검증했다", 구현이 옳은 이유)는 쓰지 않는다. 리뷰어를 그 프레임에 묶는다.
-테스트는 주장 대신 실행한 명령과 exit code로만 적는다. 임시 파일은 저장소 밖에 둔다.
+테스트는 주장 대신 실행한 명령과 exit code로만 적는다. 테스트를 `verify.py run`으로 돌렸으면 같은 스테이징 내용의
+기록을 스크립트가 리뷰어에게 직접 보낸다(`verify.py status`로 미리 볼 수 있다). 다음 세 가지를 한 줄씩 적고, 없으면 "없음"과 이유를 쓴다:
+운영에서 만나는 가장 큰 입력(메모리·시간·쿼리 수), 바뀐 동작에 기대는 쪽(호출자·저장된 데이터·다른 플랫폼), 실제 환경에서 확인한 방법. 임시 파일은 저장소 밖에 둔다.
 
 ```bash
 bash ~/.claude/scripts/codex-review.sh --reviewer "$REVIEWER" --session "$SESSION_ID" --intent-file "$INTENT_FILE"

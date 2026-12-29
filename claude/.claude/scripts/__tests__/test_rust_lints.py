@@ -23,6 +23,8 @@ class CachedCheckTests(unittest.TestCase):
         self.home.mkdir()
         self.env = {**os.environ, "HOME": str(self.home), "XDG_CACHE_HOME": str(self.root / "cache"),
                     "CARGO_TARGET_DIR": str(self.root / "target")}
+        # rustup finds its toolchains under HOME.
+        self.env.setdefault("RUSTUP_HOME", str(Path.home() / ".rustup"))
         self.write({
             "Cargo.toml": '[package]\nname = "c"\nversion = "0.1.0"\nedition = "2021"\n',
             "src/main.rs": MAIN,

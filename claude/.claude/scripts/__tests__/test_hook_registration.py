@@ -41,6 +41,13 @@ class HookContractTests(unittest.TestCase):
         self.assertTrue(any("registered under UserPromptSubmit" in p for p in problems), problems)
         self.assertTrue(any("never registers it there" in p for p in problems), problems)
 
+    def test_gate_that_fails_open_is_reported(self):
+        settings = json.loads(SETTINGS.read_text(encoding="utf-8"))
+        gate = next(h for b in settings["hooks"]["PreToolUse"] for h in b["hooks"] if "env-guard" in h["command"])
+        del gate["onFailure"]
+        problems = hook_contract.violations(settings, HOOKS)
+        self.assertEqual([p.split(":")[0] for p in problems], ["env-guard.sh"])
+
     def test_hook_without_annotation_is_reported(self):
         with tempfile.TemporaryDirectory() as temp:
             (Path(temp) / "x.sh").write_text("#!/usr/bin/env bash\necho '{}'\n")
@@ -90,6 +97,28 @@ class HookRunTests(unittest.TestCase):
         # grep -q exiting early broke jq's pipe; under pipefail that denied a valid consult.
         commands = ["dn search early"] + [f"echo {'x' * 2000} {i}" for i in range(400)]
         self.assertEqual(self.plan_decision(self.transcript(*commands)), "allow")
+
+    def test_compaction_restores_what_the_owner_typed_within_the_context_limit(self):
+        repo = self.root / "repo"
+        repo.mkdir()
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        for i in range(300):
+            (repo / f"a-rather-long-file-name-{i}.txt").write_text("x")
+        subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+        long = "LONG: start " + "z" * 1200 + " and never touch the schema"
+        typed = ["FIRST: never push to master", *(f"message {i} " + "y" * 900 for i in range(40)), long, "LAST: skip the e2e"]
+        transcript = self.home / ".claude/projects/p/s.jsonl"
+        transcript.parent.mkdir(parents=True)
+        transcript.write_text("".join(json.dumps({"type": "user", "timestamp": "2026-12-01T00:00:00Z",
+                                                  "origin": {"kind": "human"}, "message": {"content": text}}) + "\n"
+                                      for text in typed))
+        self.run_hook("pre-compact.sh", {"cwd": str(repo)})
+        context = self.run_hook("session-start.sh", {"source": "compact"})["hookSpecificOutput"]["additionalContext"]
+        self.assertIn(typed[0], context)
+        self.assertIn(typed[-1], context)
+        self.assertIn(long, context, "a long instruction fits, so none of it may be cut")
+        self.assertIn("Standing work-unit gate", context)
+        self.assertLess(len(context), 10_000, "Claude Code replaces a longer context with a preview")
 
     def test_auto_handoff_skips_unchanged_content(self):
         repo = self.root / "repo"
