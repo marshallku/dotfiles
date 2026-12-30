@@ -294,10 +294,11 @@
   },
   "alwaysThinkingEnabled": true,
   "effortLevel": "high",
+  "autoUpdatesChannel": "latest",
   "tui": "fullscreen",
   "skipDangerousModePermissionPrompt": true,
+  "autoCompactEnabled": true,
   "switchModelsOnFlag": false,
   "inputNeededNotifEnabled": true,
-  "agentPushNotifEnabled": true,
-  "autoUpdatesChannel": "latest"
+  "agentPushNotifEnabled": true
 }
