@@ -1,4 +1,4 @@
-"""reap-disk.sh: regenerable clutter goes to the trash, idle worktrees are removed.
+"""reap-disk.sh: idle scratch and worktrees are removed, what may hold work goes to the trash.
 
 Runs against a temp HOME with every root overridden and the trash redirected
 (REAP_DISK_TRASH_DIR), so the real trash and real Chrome clones are never touched.
@@ -55,7 +55,7 @@ class ReapDiskTests(unittest.TestCase):
         age(path, days)
         return path
 
-    def test_dry_run_changes_nothing_and_apply_trashes_only_idle_scratch(self):
+    def test_dry_run_changes_nothing_and_apply_deletes_only_idle_scratch(self):
         old, fresh = self.session("old", 5), self.session("fresh", 0)
         state = self.reap()
         self.assertEqual(state["mode"], "dry-run")
@@ -64,8 +64,44 @@ class ReapDiskTests(unittest.TestCase):
         state = self.reap("--apply")
         self.assertFalse(old.exists())
         self.assertTrue(fresh.exists())
-        self.assertEqual(state["items"][0]["result"], "trashed")
-        self.assertEqual(len(list(self.trash.iterdir())), 1, "moved to the trash, not deleted")
+        self.assertEqual(state["items"][0]["result"], "removed")
+        self.assertGreater(state["reclaimed_kb"], 0)
+        self.assertFalse(self.trash.exists(), "the trash would keep the space")
+
+    def test_scratch_behind_a_symlink_is_left_alone(self):
+        outside = self.root / "outside/project"
+        outside.mkdir(parents=True)
+        (outside / "notes.md").write_text("x")
+        age(self.root / "outside", 5)
+        self.scratch.mkdir()
+        (self.scratch / "linked-project").symlink_to(self.root / "outside")
+        self.session("real", 0)
+        (self.scratch / "-proj/linked-session").symlink_to(outside)
+        self.assertEqual(self.reap("--apply")["items"], [])
+        self.assertTrue((outside / "notes.md").exists())
+
+    def test_scratch_with_a_git_checkout_goes_to_the_trash_and_is_not_counted_as_reclaimed(self):
+        old = self.session("clone", 5)
+        (old / "scratchpad/repo").mkdir()
+        (old / "scratchpad/repo/.git").write_text("gitdir: elsewhere\n")
+        age(old, 5)
+        state = self.reap("--apply")
+        self.assertEqual([i["result"] for i in state["items"]], ["trashed"])
+        self.assertEqual(state["reclaimed_kb"], 0)
+        self.assertGreater(state["trashed_kb"], 0)
+        self.assertEqual(len(list(self.trash.iterdir())), 1)
+
+    def test_a_config_target_is_deleted_only_when_it_says_remove(self):
+        cache = self.root / "cache"
+        for name in ("gone", "kept", "typo"):
+            (cache / name / "read-only").mkdir(parents=True)
+            (cache / name / "read-only/file").write_text("x")
+            age(cache / name, 5)
+        (cache / "gone/read-only").chmod(0o555)
+        (self.config / "targets").write_text(f"{cache}/gone 3 remove\n{cache}/kept 3 # note\n{cache}/typo 3 delete\n")
+        state = self.reap("--apply")
+        self.assertEqual({Path(i["path"]).name: i["result"] for i in state["items"]}, {"gone": "removed", "kept": "trashed"})
+        self.assertEqual([path.name for path in cache.iterdir()], ["typo"])
 
     def test_a_recent_file_keeps_an_old_session(self):
         old = self.session("busy", 5)

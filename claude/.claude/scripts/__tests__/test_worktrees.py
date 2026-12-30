@@ -5,6 +5,7 @@ Real git repositories in a temp directory; ages are set through mtimes and reflo
 import fcntl
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -207,6 +208,56 @@ class WorktreesTests(unittest.TestCase):
         self.gc("--apply")
         self.assertEqual([path.name for path in (profile / "incremental").iterdir()], ["app-new"])
         self.assertTrue(elsewhere.exists(), "a symlinked cache is somebody else's directory")
+
+    def test_gc_drops_superseded_builds_of_own_crates_only(self):
+        (self.repo / "Cargo.toml").write_text('[package]\nversion = "1.0.0"\nname = "my-app"\n[dependencies]\nserde = "1"\n')
+        self.git(self.repo, "add", "Cargo.toml")
+        profile = self.repo / "target/debug"
+        units = {("my-app", "a" * 16): 9, ("my-app", "b" * 16): 5, ("my-app", "c" * 16): 4, ("serde", "d" * 16): 90,
+                 ("serde", "e" * 16): 0}
+        for (crate, unit), days in units.items():
+            (profile / ".fingerprint" / f"{crate}-{unit}").mkdir(parents=True)
+            (profile / "deps").mkdir(exist_ok=True)
+            for name in (f"lib{crate.replace('-', '_')}-{unit}.rlib", f"{crate.replace('-', '_')}-{unit}"):
+                (profile / "deps" / name).write_text("x" * 8192)
+                age(profile / "deps" / name, days)
+        (self.repo / "target/.rustc_info.json").write_text("{}")
+        (profile / ".cargo-lock").touch()
+
+        def left():
+            fingerprints = {path.name[-1] for path in (profile / ".fingerprint").iterdir()}
+            files = [path.name.partition(".")[0][-1] for path in (profile / "deps").iterdir()]
+            self.assertEqual(sorted(files), sorted(2 * list(fingerprints)), "a unit goes whole or stays whole")
+            return "".join(sorted(fingerprints))
+
+        self.gc()
+        self.assertEqual(left(), "abcde", "a dry run removes nothing")
+        with open(profile / ".cargo-lock") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.gc("--apply")
+        self.assertEqual(left(), "abcde", "a build is running")
+        program = profile / "deps" / f"my_app-{'a' * 16}"
+        if sys.platform == "darwin":
+            # macOS kills a copy of a system program.
+            subprocess.run(["/usr/bin/cc", "-x", "c", "-", "-o", str(program)], check=True, text=True,
+                           input="#include <unistd.h>\nint main(void) { return sleep(60); }\n")
+        else:
+            shutil.copy(shutil.which("sleep"), program)
+        age(program, 9)
+        running = subprocess.Popen([program, "60"], cwd=self.root)
+        try:
+            self.gc("--apply")
+            self.assertIsNone(running.poll(), "the program must outlive the check")
+        finally:
+            running.kill()
+            running.wait()
+        self.assertEqual(left(), "abcde", "a test program is running")
+        macros = profile / "deps/libmacros.dylib"
+        macros.touch()
+        with open(macros):
+            self.gc("--apply")
+        macros.unlink()
+        self.assertEqual(left(), "bcde", "an idle checkout keeps its newest builds, and dependencies stay")
 
     def test_new_does_not_clone_packages_linked_to_the_main_checkout(self):
         for name, link in (("plain", "../lib"), ("linked", str(self.repo / "lib"))):

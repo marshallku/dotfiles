@@ -8,7 +8,7 @@
         remove a worktree whose work is over; exit 1 when one was kept
   worktrees.py gc [--apply] [--tsv]
         every linked worktree under the roots: remove the idle ones; then drop stale Rust
-        incremental caches. A dry run without --apply.
+        incremental caches and superseded builds of each repo's own crates. A dry run without --apply.
   worktrees.py landed [--repo DIR]
         worktrees of the repo whose work looks landed, each named once per HEAD; removes nothing,
         because only whoever works there knows whether more is coming (~/save.sh runs it)
@@ -31,6 +31,7 @@ import filecmp
 import fnmatch
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -39,6 +40,7 @@ import time
 
 IDLE_DAYS = 7
 INCREMENTAL_IDLE_DAYS = 2
+SUPERSEDED_DAYS = 2
 DAY = 86400
 ATTIC = "refs/worktree-attic"
 NOTICE = "landed-notice"
@@ -87,9 +89,10 @@ def open_paths():
     """Resolved paths this user's processes have open or work in; None when that cannot be told."""
     if sys.platform.startswith("linux"):
         paths = set()
-        for link in list(Path("/proc").glob("[0-9]*/cwd")) + list(Path("/proc").glob("[0-9]*/fd/*")):
-            with contextlib.suppress(OSError):
-                paths.add(os.readlink(link))
+        for pattern in ("cwd", "exe", "fd/*"):
+            for link in Path("/proc").glob(f"[0-9]*/{pattern}"):
+                with contextlib.suppress(OSError):
+                    paths.add(os.readlink(link))
         return paths
     if not shutil.which("lsof"):
         return None
@@ -269,13 +272,15 @@ def roots():
 
 
 def cargo_profiles(repo):
-    """Every <target>/<profile> of the checkout with incremental caches, none reached through a symlink."""
+    """Every <target>/<profile> of the checkout that cargo built in, none reached through a symlink."""
     for base, dirs, _ in os.walk(repo):
         if "target" in dirs:
             target = Path(base) / "target"
             if (target / ".rustc_info.json").is_file():
-                yield from (path.parent for depth in ("*", "*/*") for path in target.glob(f"{depth}/incremental")
-                            if os.path.realpath(path) == os.path.join(os.path.realpath(base), path.relative_to(base)))
+                found = {path.parent for depth in ("*", "*/*") for mark in (".fingerprint", "incremental")
+                         for path in target.glob(f"{depth}/{mark}")
+                         if os.path.realpath(path) == os.path.join(os.path.realpath(base), path.relative_to(base))}
+                yield from sorted(found)
         dirs[:] = [name for name in dirs if name not in SKIPPED_IN_SEARCH]
 
 
@@ -303,6 +308,8 @@ def gc_incremental(profile, apply):
     no build reads again and cargo never collects.
     """
     freed = 0
+    if not (profile / "incremental").is_dir() or (profile / "incremental").is_symlink():
+        return 0
     with cargo_locked(profile) as free:
         if not free:
             return 0
@@ -320,6 +327,75 @@ def gc_incremental(profile, apply):
     return freed
 
 
+def own_crates(checkout):
+    """Names of the packages whose Cargo.toml the checkout tracks."""
+    names = set()
+    for manifest in nul_list(git(checkout, "ls-files", "-z", "Cargo.toml", "*/Cargo.toml", check=False)):
+        with contextlib.suppress(OSError, UnicodeDecodeError):
+            text = (checkout / manifest).read_text()
+            package = re.search(r"^\[package\](.*?)(?=^\[|\Z)", text, re.M | re.S)
+            name = package and re.search(r"""^name\s*=\s*["']([^"']+)""", package[1], re.M)
+            if name:
+                names.add(name[1])
+    return names
+
+
+def program_runs_from(deps):
+    """Whether a program built there may be running: `cargo test` drops cargo's lock before it runs them.
+
+    Libraries do not count: an editor's rust-analyzer keeps macro libraries loaded all day.
+    """
+    opened = open_paths()
+    real = os.path.realpath(deps) + "/"
+    return opened is None or any(path.startswith(real) and not path.endswith((".dylib", ".so")) for path in opened)
+
+
+def gc_superseded(profile, crates, apply):
+    """Kilobytes of the repo's own crates' builds that a build SUPERSEDED_DAYS newer replaced.
+
+    Every version, feature set and compiler leaves its own copy in deps/, and cargo never collects
+    one. A wrong guess costs a rebuild. In clones the blocks come back once every copy is gone.
+    """
+    fingerprints, deps = profile / ".fingerprint", profile / "deps"
+    if any(path.is_symlink() or not path.is_dir() for path in (fingerprints, deps)):
+        return 0
+    with cargo_locked(profile) as free:
+        if not free:
+            return 0
+        crate_of = {}
+        for path in fingerprints.iterdir():
+            crate, _, unit = path.name.rpartition("-")
+            if crate in crates:
+                crate_of[unit] = crate
+        files, built, newest = {}, {}, {}
+        for entry in os.scandir(deps):
+            unit = re.search(r"-([0-9a-f]{16})(?:\.|$)", entry.name)
+            if unit and unit[1] in crate_of and not entry.is_dir(follow_symlinks=False):
+                stat = entry.stat(follow_symlinks=False)
+                files.setdefault(unit[1], []).append((entry.path, stat.st_blocks / 2 / stat.st_nlink))
+                built[unit[1]] = max(built.get(unit[1], 0), stat.st_mtime)
+        for unit, when in built.items():
+            newest[crate_of[unit]] = max(newest.get(crate_of[unit], 0), when)
+        stale = [unit for unit, when in built.items() if newest[crate_of[unit]] - when > SUPERSEDED_DAYS * DAY]
+        if not stale:
+            return 0
+        if program_runs_from(deps):
+            return 0
+        freed = 0
+        for unit in stale:
+            if apply:
+                # The fingerprint first: without it cargo rebuilds, whatever else is left.
+                shutil.rmtree(fingerprints / f"{crate_of[unit]}-{unit}", ignore_errors=True)
+            for path, kb in files[unit]:
+                if apply:
+                    with contextlib.suppress(OSError):
+                        os.unlink(path)
+                    if os.path.lexists(path):
+                        continue
+                freed += kb
+    return int(freed)
+
+
 def command_gc(args):
     rows = []
     repos = [repo for root in roots() if root.is_dir() for repo in sorted(root.iterdir())
@@ -329,10 +405,17 @@ def command_gc(args):
             kb = size_kb(worktree)
             rows.append(("worktree", worktree, kb, *gc_worktree(worktree, fields, repo, args.apply)))
     checkouts = repos + [path for repo in repos for path, _ in linked_worktrees(repo)]
-    for profile in {profile for checkout in checkouts for profile in cargo_profiles(checkout)}:
-        kb = gc_incremental(profile, args.apply)
-        if kb:
-            rows.append(("rust-incremental", profile / "incremental", kb, "removed" if args.apply else "remove", ""))
+    crates_in = {}
+    for checkout in checkouts:
+        profiles = list(cargo_profiles(checkout))
+        crates_in.update(dict.fromkeys(profiles, own_crates(checkout) if profiles else ()))
+    for profile, crates in crates_in.items():
+        for target, directory, kb in (
+            ("rust-incremental", "incremental", gc_incremental(profile, args.apply)),
+            ("rust-superseded", "deps", gc_superseded(profile, crates, args.apply)),
+        ):
+            if kb:
+                rows.append((target, profile / directory, kb, "removed" if args.apply else "remove", ""))
     for target, path, kb, action, detail in rows:
         if args.tsv:
             print(target, path, kb, action, sep="\t")

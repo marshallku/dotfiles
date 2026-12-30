@@ -366,12 +366,14 @@ in a month, 33 on scratch paths; four hand clean-ups in three weeks on the work 
 - `chrome-clone` (macOS): `code_sign_clone` copies older than 1 h with no file open per `lsof`.
   Chrome runs from `/Applications`, so its command line never names the clone in use; no lsof →
   the target is skipped.
+- `claude-scratch` that holds a `.git`: a checkout there may have work nobody pushed.
+- `~/.config/reap-disk/targets` (private, not in git): `<path glob> <days> [remove]` lines for
+  machine-specific agent temp dirs. With `remove` they are deleted instead.
+
+and removes these for real, because the trash keeps the space until someone empties it (the daily
+job had filed scratch there as "reclaimed"; the log now gives the disk's free space before and after):
+
 - `claude-scratch`: `/tmp/claude-<uid>/<project>/<session>` with nothing modified for 3 days.
-- `~/.config/reap-disk/targets` (private, not in git): `<path glob> <days>` lines for
-  machine-specific agent temp dirs.
-
-and removes these for real, because the trash would keep the space (`scripts/worktrees.py gc`):
-
 - `worktree`: linked worktrees under `~/.config/reap-disk/worktree-roots` (default
   `~/dev ~/workspace`) with no file changed for 7 days. This is the safety net; at the end of the
   work the agent runs `worktrees.py done`. `~/save.sh` prompts for that after a push: it names, once
@@ -385,6 +387,10 @@ and removes these for real, because the trash would keep the space (`scripts/wor
 - `rust-incremental`: `target/*/incremental/<crate>-<hash>` unused for 2 days, under cargo's own
   lock. The version is part of the hash, so each release strands a full set: aide's `target` held 61
   caches of `aide_core`, 19 GB.
+- `rust-superseded`: `deps/` files and fingerprints of the repo's own crates whose build is 2 days
+  older than that crate's newest one, under the same lock and only while no program from there runs.
+  Third-party crates stay. On 2026-12-30 these were 54.5 of the 71 GB in aide's `target/debug/deps`,
+  and every worktree cloned from it pinned the same blocks, so all copies have to go.
 
 Reclaimable Docker build cache is only listed.
 

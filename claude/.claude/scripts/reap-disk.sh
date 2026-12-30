@@ -8,19 +8,22 @@
 # Moved to the trash, never deleted (all regenerable):
 #   chrome-clone   macOS: $TMPDIR/../X/com.google.Chrome.code_sign_clone/* older than 1 h with no
 #                  file open (lsof). Chrome leaves a multi-GB copy per launch when killed.
+#   claude-scratch those that hold a git checkout, which may have work nobody pushed
+# Removed for real, because the trash keeps the space until someone empties it:
 #   claude-scratch Claude Code session scratchpads (/tmp/claude-<uid>/<project>/<session>) with
 #                  nothing modified for 3 days.
-# Removed for real, because the trash would keep the space (worktrees.py gc says when and why):
+# Removed by worktrees.py gc, which says when and why:
 #   worktree          idle linked git worktrees, what they had uncommitted kept as a git ref; the
 #                     others are listed as `keep`
 #   rust-incremental  incremental caches no build has used for days
+#   rust-superseded   builds of a repo's own crates that newer ones replaced
 # Listed only (never moved — a human decides):
 #   docker         reclaimable build cache (`docker system df`).
 # Private, machine-local targets (company agent temp dirs and the like):
-#   ~/.config/reap-disk/targets, one `<path glob> <days>` per line (`#` comments). Matches with
-#   nothing modified for <days> days are trash candidates.
+#   ~/.config/reap-disk/targets, one `<path glob> <days> [remove]` per line (`#` comments). Matches
+#   with nothing modified for <days> days go to the trash, or for good with `remove`.
 #
-# Writes ~/.claude/state/reap-disk.json {ts, mode, reclaimable_kb, reclaimed_kb, items[]} for the
+# Writes ~/.claude/state/reap-disk.json {ts, mode, reclaimable_kb, reclaimed_kb, trashed_kb, items[]} for the
 # statusline/AIDE. Scheduled daily by reap-disk-install.sh (launchd / systemd --user), because a
 # clean-up a person has to remember to run does not run.
 
@@ -90,6 +93,15 @@ trash_path() {
     move_new "$path" "$trash/files/$name" || { rm -f "$trash/info/$name.trashinfo"; return 1; }
 }
 
+delete_path() {
+    rm -rf -- "${1:?}" 2>/dev/null && return 0
+    # Package caches (Go's modules) are read-only directories, which rm cannot empty.
+    chmod -R u+rwx "${1:?}" 2>/dev/null
+    rm -rf -- "${1:?}" 2>/dev/null
+}
+
+free_kb() { df -Pk "$HOME" | awk 'NR == 2 { print $4 }'; }
+
 scan_chrome_clones() {
     [ "$(uname -s)" = Darwin ] || return 0
     local root="${REAP_DISK_CHROME_ROOT:-${TMPDIR:-/tmp}/../X/com.google.Chrome.code_sign_clone}" dir
@@ -118,21 +130,33 @@ scan_claude_scratch() {
     [ -d "$root" ] || return 0
     for session in "$root"/*/*; do
         [ -d "$session" ] || continue
-        idle_for_days "$session" "$SCRATCH_DAYS" && add claude-scratch "$session" trash
+        # What a link leads to is not scratch.
+        { [ -L "$session" ] || [ -L "${session%/*}" ]; } && continue
+        idle_for_days "$session" "$SCRATCH_DAYS" || continue
+        if [ -n "$(find "$session" -name .git -print -quit 2>/dev/null)" ]; then
+            add claude-scratch "$session" trash
+        else
+            add claude-scratch "$session" delete
+        fi
     done
 }
 
 scan_config_targets() {
-    local file="$CONFIG_DIR/targets" pattern days match
+    local file="$CONFIG_DIR/targets" pattern days how match action
     [ -f "$file" ] || return 0
-    while read -r pattern days _ || [ -n "$pattern" ]; do
+    while read -r pattern days how _ || [ -n "$pattern" ]; do
         case "$pattern" in ''|'#'*) continue ;; esac
         case "$days" in ''|*[!0-9]*) echo "[reap-disk] skip '$pattern': days must be a number" >&2; continue ;; esac
+        case "$how" in
+            ''|'#'*) action=trash ;;
+            remove) action=delete ;;
+            *) echo "[reap-disk] skip '$pattern': '$how' is not remove" >&2; continue ;;
+        esac
         pattern="${pattern/#\~/$HOME}"
         # Glob expansion of a user-written pattern; nothing matched leaves it unexpanded.
         for match in $pattern; do
             [ -e "$match" ] || continue
-            idle_for_days "$match" "$days" && add config "$match" trash
+            idle_for_days "$match" "$days" && add config "$match" "$action"
         done
     done < "$file"
 }
@@ -154,6 +178,7 @@ scan_docker() {
     printf 'docker\tbuild cache (docker builder prune): %s\t0\tlist\n' "$reclaim" >> "$ITEMS"
 }
 
+FREE_BEFORE=$(free_kb)
 scan_chrome_clones
 scan_claude_scratch
 scan_config_targets
@@ -161,7 +186,9 @@ scan_worktrees
 scan_docker
 
 RECLAIMABLE=0
+TRASHABLE=0
 RECLAIMED=0
+TRASHED=0
 REPORT=$(mktemp "${TMPDIR:-/tmp}/reap-disk.XXXXXX") || exit 2
 trap 'rm -f "$ITEMS" "$REPORT"' EXIT
 while IFS=$'\t' read -r target path kb action; do
@@ -171,10 +198,21 @@ while IFS=$'\t' read -r target path kb action; do
     esac
     [ "$action" = removed ] && RECLAIMED=$(( RECLAIMED + kb ))
     if [ "$action" = trash ]; then
-        RECLAIMABLE=$(( RECLAIMABLE + kb ))
+        TRASHABLE=$(( TRASHABLE + kb ))
         if [ "$APPLY" = 1 ]; then
             if trash_path "$path"; then
                 result=trashed
+                TRASHED=$(( TRASHED + kb ))
+            else
+                result=failed
+            fi
+        fi
+    elif [ "$action" = delete ]; then
+        RECLAIMABLE=$(( RECLAIMABLE + kb ))
+        result=remove
+        if [ "$APPLY" = 1 ]; then
+            if delete_path "$path"; then
+                result=removed
                 RECLAIMED=$(( RECLAIMED + kb ))
             else
                 result=failed
@@ -188,14 +226,16 @@ done < "$ITEMS"
 MODE=$([ "$APPLY" = 1 ] && echo apply || echo dry-run)
 mkdir -p "$(dirname "$STATE_FILE")" 2>/dev/null
 jq -Rn --arg ts "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" --arg mode "$MODE" \
-    --argjson reclaimable "$RECLAIMABLE" --argjson reclaimed "$RECLAIMED" '
-    {ts: $ts, mode: $mode, reclaimable_kb: $reclaimable, reclaimed_kb: $reclaimed,
+    --argjson reclaimable "$RECLAIMABLE" --argjson reclaimed "$RECLAIMED" --argjson trashed "$TRASHED" '
+    {ts: $ts, mode: $mode, reclaimable_kb: $reclaimable, reclaimed_kb: $reclaimed, trashed_kb: $trashed,
      items: [inputs | split("\t") | {target: .[0], path: .[1], kb: (.[2] | tonumber? // 0), result: .[3]}]}
 ' < "$REPORT" > "$STATE_FILE.tmp" 2>/dev/null && mv -f "$STATE_FILE.tmp" "$STATE_FILE"
-hook_event reap-disk run mode="$MODE" reclaimable_kb="$RECLAIMABLE" reclaimed_kb="$RECLAIMED"
+hook_event reap-disk run mode="$MODE" reclaimable_kb="$RECLAIMABLE" reclaimed_kb="$RECLAIMED" trashed_kb="$TRASHED"
 
 if [ "$APPLY" = 1 ]; then
-    echo "reap-disk: reclaimed $(( RECLAIMED / 1024 )) MB, the trash included ($(wc -l < "$REPORT" | tr -d " ") candidates)"
+    # Sizes count blocks shared with clones in full; only the disk's own free space says what came back.
+    echo "$(date '+%Y-%m-%d %H:%M') reap-disk: free space $(( FREE_BEFORE / 1048576 )) -> $(( $(free_kb) / 1048576 )) GB;" \
+        "removed $(( RECLAIMED / 1024 )) MB, moved $(( TRASHED / 1024 )) MB to the trash (still on the disk until it is emptied)"
 else
-    echo "reap-disk: $(( RECLAIMABLE / 1024 )) MB reclaimable (dry run; --apply reclaims it)"
+    echo "reap-disk: dry run; --apply removes $(( RECLAIMABLE / 1024 )) MB and moves $(( TRASHABLE / 1024 )) MB to the trash"
 fi
