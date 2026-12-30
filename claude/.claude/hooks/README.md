@@ -28,7 +28,7 @@ All four user-facing skills (`/ask-codex`, `/codex-plan`, `/codex-delegate`, `/c
 - **Delegate jobs are plain files** at `~/.claude/state/codex-jobs/<repo-hash>/<id>.{meta,log,out,prompt}`. A background job is its own process group (`setsid`, or perl `POSIX::setsid` on macOS; the job confirms startup before the parent hands over the active lock), so `--cancel` takes down codex and its tool commands together; liveness is verified against the recorded process start time, so a recycled pid can't fake a running job.
 - **Runs are visible while they run.** Each run keeps its event stream at
   `~/.claude/state/codex-live/<key>-<run>.jsonl` with `<key>-<run>.status.json` (state, round,
-  pid, exit, verdict). `bash ~/.claude/scripts/codex-tail.sh [key-substring]` follows the newest
+  session, pid, exit, verdict). `bash ~/.claude/scripts/codex-tail.sh [key-substring]` follows the newest
   run from another pane with the same renderer (`codex-render.jq`); `--list` shows recent runs.
   `session-start.sh` drops files older than 7 days. The ledger also records `effective_model` /
   `effective_effort` from `~/.codex/config.toml` when the call passes none.
@@ -314,27 +314,30 @@ No-op without `leverctl`. Opt-out: `lever-status-disabled`.
 ## Codex Lens — mods/codex-lens
 
 A Claude Code mod (hooks module, not a shell hook) that shows the codex run working for the
-session's folder as one dim line above the prompt — `⟳ codex review r2 · 1:12 · ▶ rg -n …` — and
-toasts its verdict when it ends (`codex plan: REVISE (3:41)`). It polls
+session or its repository as one dim line above the prompt — `⟳ codex review r2 · 1:12 · ▶ rg -n …`.
+Only the session that started the run (`session` in the status, from `CLAUDE_CODE_SESSION_ID`,
+against `$.session.id()`) gets the pane and the verdict toast (`codex plan: REVISE (3:41)`); the
+others see the line marked `another session`, since the review holds the index they share. A run
+with no session id (a plain terminal) gets the line only. It polls
 `~/.claude/state/codex-live/` once a second through `$.fs` (no process of its own); a run counts
 when its `cwd` and the session's are the same folder or one holds the other, or when it ran in
-any worktree of the session's repository (`repo` in the status is the git common directory,
+any worktree of the session's repository, or when the session started it (`repo` in the status is the git common directory,
 which every worktree shares; the mod finds the session's by reading `.git` / `commondir` from
 disk). A run from another folder is named in the band and toast (`⟳ codex review r2 · feat ·
 1:12`, `codex review r2 (feat): APPROVED`). A "running"
 status whose event stream has been quiet for 15 minutes is ignored (a wrapper that died). A run
-is toasted when the session saw it running and then sees it done — no timestamp comparison, so
+the session started is toasted when the session saw it running and then sees it done — no timestamp comparison, so
 nothing that ended before the session is toasted and no boundary drops one that ends after; the
 watched list is in `$.state`, so a run that ends during a mod reload is still toasted.
 
-The **Codex pane** follows the newest live run step by step: what codex wrote (`›`, its
+The **Codex pane** follows the newest live run, the session's own first, step by step: what codex wrote (`›`, its
 preambles and answer), reasoning summaries (`∴`, when codex emits them — 0.163.0 emits none,
 even with `model_reasoning_summary="detailed"`), each command with `✓`/`✗`, exit code, time and
 a failed command's last two output lines, and the running command `▶` with its elapsed time.
 It is cut to the newest steps that fit (8 rows when seated inline above the prompt). It reads
 only the documented `codex exec --json` events, from the last byte offset each poll (whole
 lines only, so a half-written line waits), and ignores event and item types it does not know.
-It opens when a run starts, unasked, so the engine seats it from 144 columns (docked beside the
+It opens when the session's own run starts, unasked, so the engine seats it from 144 columns (docked beside the
 transcript in fullscreen, else inline); it closes when the run ends unless `/codex-lens` pinned
 it open, and a pane the person closed stays closed for that run. Command times are measured
 from when the poll saw each event, so steps read back after a load carry none.

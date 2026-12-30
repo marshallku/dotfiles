@@ -280,12 +280,14 @@ print(json.dumps({"type":"result", "subtype":"success", "session_id":session,
     def test_live_status_and_events_survive_the_run(self):
         (self.home / ".codex/config.toml").write_text('model = "gpt-test"\nmodel_reasoning_effort = "high"\n[x]\nmodel = "no"\n')
         self.write("code.py", "feature = True\n")
+        self.env["CLAUDE_CODE_SESSION_ID"] = "session-a"
         self.review("--session", "s1")
         live = self.home / ".claude/state/codex-live"
         statuses = sorted(live.glob("*.status.json"))
         self.assertEqual(len(statuses), 1)
         status = json.loads(statuses[0].read_text())
         self.assertEqual((status["state"], status["exit"], status["verdict"], status["round"]), ("done", 0, "APPROVED", 1))
+        self.assertEqual(status["session"], "session-a")
         self.assertIn("thread.started", Path(status["events"]).read_text())
         common = subprocess.run(["git", "rev-parse", "--git-common-dir"], cwd=self.repo, text=True,
                                 capture_output=True, check=True).stdout.strip()

@@ -1,3 +1,5 @@
+import type { Owner } from '../types'
+
 export function clip(text: string, max: number): string {
   const flat = text.replace(/\s+/g, ' ').trim()
   return flat.length <= max ? flat : `${flat.slice(0, max - 1)}…`
@@ -15,6 +17,11 @@ export function took(ms: number): string {
   if (ms < TENTHS_UNDER_MS) return `${(Math.max(0, ms) / 1000).toFixed(1)}s`
   if (ms < MINUTE_MS) return `${Math.floor(ms / 1000)}s`
   return mmss(ms / 1000)
+}
+
+/** Says a run is not this session's; an unknown starter is not guessed at. */
+export function ownerNote(owner: Owner): string {
+  return owner === 'other' ? ' · another session' : ''
 }
 
 export function label(kind: string, round: number | null | undefined): string {

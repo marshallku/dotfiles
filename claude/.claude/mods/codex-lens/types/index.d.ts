@@ -1,3 +1,6 @@
+/** The session that started a run: this one, another one, or unknown (a run from a plain terminal). */
+export type Owner = 'this' | 'other' | 'unknown'
+
 export type LiveRun = {
   /** codex-live file stem: <thread_key>-<UTC start>-<pid> */
   run: string
@@ -6,6 +9,7 @@ export type LiveRun = {
   round: number | null
   /** the worktree folder it runs in when that is not the session's own folder, else '' */
   where: string
+  owner: Owner
   startedAtMs: number
   /** the newest command codex started, its shell wrapper stripped */
   lastCommand: string
@@ -35,6 +39,7 @@ export type Trail = {
   kind: string
   round: number | null
   where: string
+  owner: Owner
   startedAtMs: number
   /** null while it runs */
   endedAtMs: number | null

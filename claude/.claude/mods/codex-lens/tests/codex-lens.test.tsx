@@ -4,6 +4,7 @@ import type { On } from 'claude-code'
 
 const HOME = '/h'
 const DIR = `${HOME}/.claude/state/codex-live`
+const SESSION = 'me'
 const START = Date.parse('2026-11-22T10:00:00Z')
 
 type File = { text: string; mtimeMs: number }
@@ -38,24 +39,25 @@ function disk(on: On, files: Map<string, File>, dirs: Set<string> = new Set()) {
 }
 
 function status(name: string, fields: Record<string, unknown>, mtimeMs: number): [string, File] {
-  return [`${DIR}/${name}.status.json`, { text: JSON.stringify({ events: `${DIR}/${name}.jsonl`, ...fields }), mtimeMs }]
+  return [`${DIR}/${name}.status.json`, { text: JSON.stringify({ events: `${DIR}/${name}.jsonl`, session: SESSION, ...fields }), mtimeMs }]
 }
 
 // A run as codex-exec.sh leaves it: running (with a fresh event stream), later done.
-function running(files: Map<string, File>, name: string, key: string, round: number, at: number) {
+function running(files: Map<string, File>, name: string, key: string, round: number, at: number,
+                 session: string | null = SESSION) {
   files.set(...status(name, {
     state: 'running', thread_key: key, round, started_at: new Date(at).toISOString().replace(/\.\d+Z$/, 'Z'),
-    cwd: '/w/repo',
+    cwd: '/w/repo', session,
   }, at))
   files.set(`${DIR}/${name}.jsonl`, { text: '', mtimeMs: at })
 }
 
 function finish(files: Map<string, File>, name: string, key: string, round: number, startedAt: number,
-                endedAt: number, verdict: string) {
+                endedAt: number, verdict: string, session: string | null = SESSION) {
   const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z')
   files.set(...status(name, {
     state: 'done', thread_key: key, round, started_at: iso(startedAt), ended_at: iso(endedAt), cwd: '/w/repo',
-    exit: verdict === 'REVISE' ? 1 : 0, verdict,
+    exit: verdict === 'REVISE' ? 1 : 0, verdict, session,
   }, endedAt))
 }
 
@@ -66,7 +68,8 @@ const BAND = (surface: 'terminal' | 'desktop') => ({
 }) as const
 
 async function start($: Engine, on: On, files: Map<string, File>,
-                     { cwd = '/w/repo/sub', dirs = new Set<string>() }: { cwd?: string; dirs?: Set<string> } = {}) {
+                     { cwd = '/w/repo/sub', dirs = new Set<string>(), sessionId = () => SESSION }:
+                       { cwd?: string; dirs?: Set<string>; sessionId?: () => string } = {}) {
   const clock = mock.clock(on, { now: START + 72_000 })
   mock.env(on, { HOME })
   disk(on, files, dirs)
@@ -81,6 +84,7 @@ async function start($: Engine, on: On, files: Map<string, File>,
     value: [...open].map(id => ({ id, title: 'Codex', isShown: true, isFocused: false, isPlaced: true })),
   }))
   on('session.cwd', () => ({ value: cwd }))
+  on('session.id', () => ({ value: sessionId() }))
   // The engine's own band, beneath the mod: older kits (2.1.311 on the mac-mini) answer nothing.
   on('ui.render', ($, e) => {
     const { Text } = $.ui.resolve(e)
@@ -103,6 +107,7 @@ test('a running review of this repository is shown above the prompt, on every su
     ].join('\n'), mtimeMs: now }],
     status('review-other-20261122T100000Z-2', {
       state: 'running', thread_key: 'review-other', round: 1, started_at: '2026-11-22T10:00:00Z', cwd: '/elsewhere',
+      session: 'other',
     }, now),
   ])
   await start($, on, files)
@@ -227,7 +232,8 @@ test('a run whose event stream went quiet is not shown', async ($, on) => {
 test('a session in a worktree sees runs from every worktree of its repository, named by folder', async ($, on) => {
   const now = START + 72_000
   const run = (name: string, cwd: string, repo: string, startedAt: string) => [
-    status(name, { state: 'running', thread_key: name.split('-2026')[0], round: 1, started_at: startedAt, cwd, repo }, now),
+    status(name, { state: 'running', thread_key: name.split('-2026')[0], round: 1, started_at: startedAt, cwd, repo,
+                   session: 'other' }, now),
     [`${DIR}/${name}.jsonl`, { text: '', mtimeMs: now }] as [string, File],
   ]
   const files = new Map<string, File>([
@@ -238,16 +244,22 @@ test('a session in a worktree sees runs from every worktree of its repository, n
   ])
   const { clock, toasts } = await start($, on, files, { cwd: '/w/wt/feat/src', dirs: new Set(['/w/repo/.git']) })
   const ui = await $.ui.mount(BAND('terminal'))
-  expect((await ui.find({ type: 'Text', text: /codex review/ }))?.text).toBe('⟳ codex review r1 · repo · 1:12')
+  expect((await ui.find({ type: 'Text', text: /codex review/ }))?.text).toBe('⟳ codex review r1 · repo · another session · 1:12')
   await ui.unmount()
+
+  running(files, 'review-own-1', 'review-own', 1, START)
+  await clock.advance(1000)
+  finish(files, 'review-own-1', 'review-own', 1, START, START + 120_000, 'APPROVED')
 
   files.set(...status('review-main-20261122T100000Z-1', {
     state: 'done', thread_key: 'review-main', round: 1, started_at: '2026-11-22T10:00:00Z',
     ended_at: '2026-11-22T10:02:00Z', cwd: '/w/repo', repo: '/w/repo/.git', exit: 0, verdict: 'APPROVED',
+    session: 'other',
   }, now + 1000))
   files.set(...status('review-x-20261122T100100Z-2', {
     state: 'done', thread_key: 'review-x', round: 1, started_at: '2026-11-22T10:01:00Z',
     ended_at: '2026-11-22T10:02:00Z', cwd: '/x', repo: '/x/.git', exit: 0, verdict: 'APPROVED',
+    session: 'other',
   }, now + 1000))
   await clock.advance(1000)
   expect(toasts).toEqual(['codex review r1 (repo): APPROVED (2:00)'])
@@ -360,4 +372,61 @@ test('a run first seen moments after it started times the commands it began befo
   await clock.advance(1000)
   const texts = await paneTexts($)
   expect(texts.some(text => text.includes('3.0s'))).toBe(true)
+})
+
+for (const { who, session, band } of [
+  { who: 'another session', session: 'other', band: '⟳ codex review r1 · another session · 0:12' },
+  { who: 'an unknown session', session: null, band: '⟳ codex review r1 · 0:12' },
+]) {
+  test(`a run started by ${who} in this folder shows in the band but opens no pane and toasts nothing`, async ($, on) => {
+    const files = new Map<string, File>()
+    running(files, 'review-o-1', 'review-o', 1, START + 60_000, session)
+    const { clock, panes, toasts } = await start($, on, files)
+    const ui = await $.ui.mount(BAND('terminal'))
+    expect((await ui.find({ type: 'Text', text: /codex review/ }))?.text).toBe(band)
+    await ui.unmount()
+    finish(files, 'review-o-1', 'review-o', 1, START + 60_000, START + 73_000, 'APPROVED', session)
+    await clock.advance(1000)
+    await clock.advance(1000)
+    expect(panes.filter(entry => entry.startsWith('open'))).toEqual([])
+    expect(toasts).toEqual([])
+  })
+}
+
+test('this session\'s run keeps the pane over a newer one of another session, and closes it when it ends', async ($, on) => {
+  const files = new Map<string, File>()
+  running(files, 'review-mine-1', 'review-mine', 1, START + 60_000)
+  const { clock, panes, toasts } = await start($, on, files)
+  running(files, 'review-other-1', 'review-other', 7, START + 72_500, 'other')
+  await clock.advance(1000)
+  expect((await paneTexts($))[0]).toContain('codex review r1')
+  finish(files, 'review-mine-1', 'review-mine', 1, START + 60_000, START + 74_000, 'APPROVED')
+  await clock.advance(1000)
+  await clock.advance(1000)
+  expect(panes).toEqual(['open codex-lens', 'close codex-lens'])
+  expect(toasts).toEqual(['codex review r1: APPROVED (0:14)'])
+})
+
+test('a run this session started in another repository has the pane and toast, even across a /clear', async ($, on) => {
+  const now = START + 72_000
+  const files = new Map<string, File>([
+    status('review-sv-1', {
+      state: 'running', thread_key: 'review-sv', round: 1, started_at: '2026-11-22T10:00:00Z', cwd: '/w/sv', repo: '/w/sv/.git',
+    }, now),
+    [`${DIR}/review-sv-1.jsonl`, { text: '', mtimeMs: now }],
+  ])
+  let id = SESSION
+  const { clock, panes, toasts } = await start($, on, files, { sessionId: () => id })
+  expect(panes).toEqual(['open codex-lens'])
+  expect((await paneTexts($)).join('')).toContain('sv')
+
+  id = 'after-clear'
+  await clock.advance(1000)
+  files.set(...status('review-sv-1', {
+    state: 'done', thread_key: 'review-sv', round: 1, started_at: '2026-11-22T10:00:00Z',
+    ended_at: '2026-11-22T10:02:00Z', cwd: '/w/sv', repo: '/w/sv/.git', exit: 0, verdict: 'APPROVED',
+  }, now + 2000))
+  await clock.advance(1000)
+  expect(panes).toEqual(['open codex-lens', 'close codex-lens'])
+  expect(toasts).toEqual(['codex review r1 (sv): APPROVED (2:00)'])
 })

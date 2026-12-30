@@ -4,7 +4,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { LiveRun, Step, Trail } from '../types'
-import { label, mmss, took } from './format'
+import { label, mmss, ownerNote, took } from './format'
 
 type Ui = ReturnType<EngineInterface['ui']['resolve']>
 
@@ -55,7 +55,7 @@ function outcomeColor(outcome: string | null): string {
 
 function header({ ui, view, trail }: { ui: Ui; view: View; trail: Trail }) {
   const { Box, Text } = ui
-  const where = trail.where ? ` · ${trail.where}` : ''
+  const where = `${trail.where ? ` · ${trail.where}` : ''}${ownerNote(trail.owner)}`
   if (isRunning(view) && view.live) {
     return (
       <Box>

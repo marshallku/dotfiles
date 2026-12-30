@@ -1,21 +1,22 @@
-// Codex Lens: the codex run working for this folder, one line above the prompt, a pane that
-// follows what it says and runs, and its verdict as a toast when it ends.
+// Codex Lens: the codex run working for this session or its repository, one line above the prompt.
+// A run this session started also opens a pane that follows what it says and runs, and toasts its
+// verdict when it ends.
 //
 // Data comes from ~/.claude/state/codex-live/, which ~/.claude/scripts/codex-exec.sh writes for
 // every run: <key>-<run>.status.json ({state, thread_key, round, started_at, ended_at, cwd,
-// events, exit, verdict}) and the raw `codex exec --json` stream in <key>-<run>.jsonl. Reading is
-// a timer over those files; nothing else is started.
+// session, events, exit, verdict}) and the raw `codex exec --json` stream in <key>-<run>.jsonl.
+// Reading is a timer over those files; nothing else is started.
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { LiveRun, PaneChoice, Trail } from '../types'
-import { clip, label, mmss } from './format'
+import type { LiveRun, Owner, PaneChoice, Trail } from '../types'
+import { clip, label, mmss, ownerNote } from './format'
 import { drawPane } from './pane'
 import { applyLines, lastCommandOf, wholeLines } from './trail'
 
 const live = atom({ plugin: 'codex-lens', key: 'live' } as const, null as LiveRun | null)
 const watching = atom({ plugin: 'codex-lens', key: 'watching' } as const, [] as string[])
-const trail = atom({ plugin: 'codex-lens', key: 'trail' } as const, null as Trail | null, { shape: 'trail-1' })
+const trail = atom({ plugin: 'codex-lens', key: 'trail' } as const, null as Trail | null, { shape: 'trail-2' })
 const paneChoice = atom({ plugin: 'codex-lens', key: 'pane' } as const,
   { isPinned: false, dismissed: null } as PaneChoice, { shape: 'pane-1' })
 
@@ -42,6 +43,7 @@ type Status = {
   ended_at?: string | null
   cwd?: string
   repo?: string
+  session?: string | null
   events?: string
   exit?: number | null
   verdict?: string | null
@@ -49,7 +51,7 @@ type Status = {
 
 type Run = { name: string; status: Status }
 
-const STRING_FIELDS = ['state', 'thread_key', 'started_at', 'ended_at', 'cwd', 'repo', 'events', 'verdict'] as const
+const STRING_FIELDS = ['state', 'thread_key', 'started_at', 'ended_at', 'cwd', 'repo', 'session', 'events', 'verdict'] as const
 const NUMBER_FIELDS = ['round', 'exit'] as const
 
 // A status file as JSON gives `unknown`: keep it only when it is an object whose fields have the
@@ -79,12 +81,19 @@ export function sameFolder(runCwd: string | undefined, cwd: string): boolean {
   return runCwd === cwd || cwd.startsWith(`${runCwd}/`) || runCwd.startsWith(`${cwd}/`)
 }
 
-export type Place = { cwd: string; repo: string | null }
+export type Place = { cwd: string; repo: string | null; session: string | null }
 
-// The run belongs to this session when it ran in the session's folder or in any worktree of the
-// same repository (worktrees share the git common directory codex-exec.sh records as `repo`).
+export function ownerOf(status: Status, here: Place): Owner {
+  if (!status.session || !here.session) return 'unknown'
+  return status.session === here.session ? 'this' : 'other'
+}
+
+// The run concerns this session when the session started it, or when it ran in the session's
+// folder or in any worktree of the same repository (worktrees share the git common directory
+// codex-exec.sh records as `repo`).
 export function sameWork(status: Status, here: Place): boolean {
-  return sameFolder(status.cwd, here.cwd) || (here.repo !== null && status.repo === here.repo)
+  return ownerOf(status, here) === 'this' || sameFolder(status.cwd, here.cwd)
+    || (here.repo !== null && status.repo === here.repo)
 }
 
 // The worktree a run came from, named only when it is not the session's own folder.
@@ -179,6 +188,7 @@ function trailOf(run: Run, here: Place, now: number): Trail {
     kind: kindOf(run.status.thread_key),
     round: run.status.round ?? null,
     where: whereOf(run.status, here),
+    owner: ownerOf(run.status, here),
     startedAtMs: Date.parse(run.status.started_at ?? '') || now,
     endedAtMs: null,
     outcome: null,
@@ -215,11 +225,12 @@ async function runs($: EngineInterface, dir: string, now: number): Promise<Listi
 
 type Memo = { cursor: Cursor | null }
 
-// The newest running run whose event stream still moves.
-async function liveRun($: EngineInterface, dir: string, mine: Run[], now: number): Promise<Run | undefined> {
+// The newest running run whose event stream still moves, this session's own before any other.
+async function liveRun($: EngineInterface, dir: string, mine: Run[], here: Place, now: number): Promise<Run | undefined> {
   const running = mine
     .filter(run => run.status.state === 'running')
-    .sort((a, b) => String(b.status.started_at).localeCompare(String(a.status.started_at)))
+    .sort((a, b) => Number(ownerOf(b.status, here) === 'this') - Number(ownerOf(a.status, here) === 'this')
+      || String(b.status.started_at).localeCompare(String(a.status.started_at)))
   for (const run of running) {
     const stat = await $.fs.stat(run.status.events ?? `${dir}/${run.name}.jsonl`).catch(() => undefined)
     if (stat && now - stat.mtimeMs <= STALE_MS) return run
@@ -227,12 +238,14 @@ async function liveRun($: EngineInterface, dir: string, mine: Run[], now: number
   return undefined
 }
 
-// The pane follows the newest live run; once that run ends it keeps its steps and outcome
-// until another starts, so a pinned pane still shows what the last run did.
+// The pane follows the run liveRun picks; once that run ends it keeps its steps and outcome
+// until another starts, so a pinned pane still shows what the last run did. A followed run that
+// has just ended is closed out before another is taken up, else steerPane never sees its end.
 async function followTrail($: EngineInterface, dir: string, here: Place, memo: Memo, now: number,
                            running: Run | undefined, byName: Map<string, Run>): Promise<Trail | null> {
   const before = await read($, trail)
-  let next = running && before?.run !== running.name ? trailOf(running, here, now) : before
+  const isEnding = before?.endedAtMs === null && byName.get(before.run)?.status.state === 'done'
+  let next = running && !isEnding && before?.run !== running.name ? trailOf(running, here, now) : before
   if (!next || next.endedAtMs !== null) return next
   const run = byName.get(next.run)
   const followed = await follow($, run?.status.events ?? `${dir}/${next.run}.jsonl`, next, memo.cursor, now)
@@ -247,32 +260,37 @@ async function followTrail($: EngineInterface, dir: string, here: Place, memo: M
   return next
 }
 
-// Opens the pane when a run starts (unless the person closed it for that run) and closes it
-// when the run ends, unless the person pinned it open with /codex-lens.
+// Opens the pane when this session's run starts (unless the person closed it for that run) and
+// closes it when the run ends or is given up for another session's, unless the person pinned it
+// open with /codex-lens.
 async function steerPane($: EngineInterface, before: Trail | null, after: Trail | null) {
   if (!after) return
   const choice = await read($, paneChoice)
   const isNew = after.endedAtMs === null && after.run !== before?.run
-  if (isNew && choice.dismissed !== after.run) {
+  if (isNew && after.owner === 'this' && choice.dismissed !== after.run) {
     await $.ui.open({ id: PANE, title: PANE_TITLE })
     return
   }
   const hasEnded = before?.run === after.run && before.endedAtMs === null && after.endedAtMs !== null
-  if (hasEnded && !choice.isPinned) await $.ui.close({ id: PANE })
+  const isGivenUp = isNew && after.owner !== 'this' && before?.owner === 'this' && before.endedAtMs === null
+  if ((hasEnded || isGivenUp) && !choice.isPinned) await $.ui.close({ id: PANE })
 }
 
-// A run is toasted when this session saw it running and then sees it done: no timestamps, so
-// nothing that ended before the load (never seen running) is toasted and no boundary can drop
+// A run this session started is toasted when the session saw it running and then sees it done:
+// no timestamps, so nothing that ended before the load (never seen running) is toasted and no boundary can drop
 // one that ends after. `watching` lives in $.state, so a run that ends while the mod reloads is
 // still toasted by the next load. Only a run that starts and ends between two polls (one
 // second; codex runs take minutes) goes unseen.
-async function poll($: EngineInterface, dir: string, here: Place, memo: Memo) {
+async function poll($: EngineInterface, dir: string, place: Omit<Place, 'session'>, memo: Memo) {
+  // Read each time: /clear moves the session to a new id without a session.start.
+  const here: Place = { ...place, session: await $.session.id().catch(() => null) }
   const now = await $.clock.now()
   const listing = await runs($, dir, now)
   const mine = listing.runs.filter(run => sameWork(run.status, here))
-  const byName = new Map(mine.map(run => [run.name, run]))
+  // Every run, not only `mine`: one already followed must be seen to end after /clear changes the id.
+  const byName = new Map(listing.runs.map(run => [run.name, run]))
 
-  const running = await liveRun($, dir, mine, now)
+  const running = await liveRun($, dir, mine, here, now)
   const trailBefore = await read($, trail)
   const trailAfter = await followTrail($, dir, here, memo, now, running, byName)
   if (JSON.stringify(trailBefore) !== JSON.stringify(trailAfter)) await update($, trail, () => trailAfter)
@@ -286,6 +304,7 @@ async function poll($: EngineInterface, dir: string, here: Place, memo: Memo) {
       kind: kindOf(running.status.thread_key),
       round: running.status.round ?? null,
       where: whereOf(running.status, here),
+      owner: ownerOf(running.status, here),
       startedAtMs,
       lastCommand: trailAfter?.run === running.name ? lastCommandOf(trailAfter.steps) : '',
       elapsed: Math.floor((now - startedAtMs) / 1000),
@@ -311,7 +330,8 @@ async function poll($: EngineInterface, dir: string, here: Place, memo: Memo) {
     next.push(name)
   }
   for (const run of mine) {
-    if (run.status.state === 'running' && !next.includes(run.name)) next.push(run.name)
+    const isMineRunning = run.status.state === 'running' && ownerOf(run.status, here) === 'this'
+    if (isMineRunning && !next.includes(run.name)) next.push(run.name)
   }
   if (JSON.stringify(next) !== JSON.stringify(watched)) await update($, watching, () => next)
 }
@@ -321,16 +341,16 @@ export const register: Register = on => {
     // Without the command the pane still follows runs, so a refusal must not stop the polling.
     await $.command.register({
       name: COMMAND,
-      description: 'Show or hide the pane following codex runs (shown, it stays open between runs)',
+      description: 'Show or hide the pane following codex runs, other sessions\' included (shown, it stays open between runs)',
     }).catch(error => $.ui.log(`codex-lens: /${COMMAND} not registered: ${String(error)}`))
     const home = await $.env.get('HOME')
     const cwd = await $.session.cwd()
     if (home) {
       const dir = `${home}/.claude/state/codex-live`
-      const here: Place = { cwd, repo: await gitCommonDir($, cwd).catch(() => null) }
+      const place = { cwd, repo: await gitCommonDir($, cwd).catch(() => null) }
       const memo: Memo = { cursor: null }
-      await poll($, dir, here, memo).catch(() => undefined)
-      $.clock.every(POLL_MS, () => poll($, dir, here, memo).catch(() => undefined))
+      await poll($, dir, place, memo).catch(() => undefined)
+      $.clock.every(POLL_MS, () => poll($, dir, place, memo).catch(() => undefined))
     }
     return next(e)
   })
@@ -340,7 +360,7 @@ export const register: Register = on => {
     if (isOpen) {
       await update($, paneChoice, choice => ({ ...choice, isPinned: false }))
       await $.ui.close({ id: PANE })
-      return { text: 'Codex pane closed; it opens again when the next run starts.' }
+      return { text: 'Codex pane closed; it opens again when this session starts its next run.' }
     }
     await update($, paneChoice, () => ({ isPinned: true, dismissed: null }))
     await $.ui.open({ id: PANE, title: PANE_TITLE })
@@ -375,7 +395,7 @@ export const register: Register = on => {
       <Box>
         <Text dimColor>
           ⟳ {label(run.kind, run.round)}
-          {run.where ? ` · ${run.where}` : ''} · {mmss(run.elapsed)}
+          {run.where ? ` · ${run.where}` : ''}{ownerNote(run.owner)} · {mmss(run.elapsed)}
           {command}
         </Text>
       </Box>

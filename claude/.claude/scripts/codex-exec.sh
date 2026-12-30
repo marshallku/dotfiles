@@ -135,10 +135,12 @@ write_status() {
     tmp="$STATUS_FILE.$$"
     (umask 077; jq -n --arg state "$1" --arg exit "${2:-}" --arg key "${THREAD_KEY:-}" --arg review "${CODEX_REVIEW_ID:-}" \
         --arg round "${CODEX_REVIEW_ROUND:-}" --arg started "$STARTED_AT" --arg cwd "$PWD" --arg repo "$REPO_COMMON" --arg sandbox "$SANDBOX" \
+        --arg session "${CLAUDE_CODE_SESSION_ID:-}" \
         --arg events "$EVENTS_FILE" --arg verdict "$verdict" --argjson pid "$$" \
         --arg ended "$([[ "$1" == running ]] || date -u '+%Y-%m-%dT%H:%M:%SZ')" \
         '{state:$state, thread_key:$key, review_id:$review, round:($round | tonumber? // null), pid:$pid,
-          started_at:$started, ended_at:(if $ended == "" then null else $ended end), cwd:$cwd, repo:(if $repo == "" then null else $repo end), sandbox:$sandbox,
+          started_at:$started, ended_at:(if $ended == "" then null else $ended end), cwd:$cwd, repo:(if $repo == "" then null else $repo end),
+          session:(if $session == "" then null else $session end), sandbox:$sandbox,
           events:$events, exit:($exit | tonumber? // null), verdict:(if $verdict == "" then null else $verdict end)}' \
         > "$tmp") 2>/dev/null && mv -f "$tmp" "$STATUS_FILE" 2>/dev/null
     rm -f "$tmp" 2>/dev/null
