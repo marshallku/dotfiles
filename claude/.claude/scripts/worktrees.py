@@ -276,27 +276,47 @@ def cargo_profiles(repo):
     for base, dirs, _ in os.walk(repo):
         if "target" in dirs:
             target = Path(base) / "target"
-            if (target / ".rustc_info.json").is_file():
-                found = {path.parent for depth in ("*", "*/*") for mark in (".fingerprint", "incremental")
-                         for path in target.glob(f"{depth}/{mark}")
-                         if os.path.realpath(path) == os.path.join(os.path.realpath(base), path.relative_to(base))}
-                yield from sorted(found)
+            # A clone nobody has built in yet has no .rustc_info.json.
+            marks = (".fingerprint", "incremental") if (target / ".rustc_info.json").is_file() else (".fingerprint",)
+            found = {path.parent for depth in ("*", "*/*") for mark in marks for path in target.glob(f"{depth}/{mark}")
+                     if os.path.realpath(path) == os.path.join(os.path.realpath(base), path.relative_to(base))}
+            yield from sorted(found)
         dirs[:] = [name for name in dirs if name not in SKIPPED_IN_SEARCH]
 
 
 @contextlib.contextmanager
 def cargo_locked(profile):
-    """Hold cargo's own locks on a profile directory; yields False when a build has them."""
+    """Hold cargo's own locks on a profile directory; yields False when a build has them.
+
+    The directories keep their times: last_change reads them to tell how long a worktree is idle.
+    """
     handles = []
+    times = {path: path.stat() for path in (profile, *(profile / part for part in ("deps", ".fingerprint", "incremental")))
+             if path.is_dir() and not path.is_symlink()}
+    # A clone nobody has built in yet has no lock files; cargo takes the ones made here.
+    make = profile / ".fingerprint" in times
     try:
-        for name in CARGO_LOCKS:
-            if (profile / name).exists():
-                handles.append(open(profile / name))
-                fcntl.flock(handles[-1], fcntl.LOCK_EX | fcntl.LOCK_NB)
-        yield bool(handles)
+        # Existing ones first: nothing is made while a build holds one.
+        for path in sorted((profile / name for name in CARGO_LOCKS), key=lambda path: not path.exists()):
+            if path.exists():
+                handles.append(open(path))
+            elif make:
+                handles.append(open(path, "a"))
+                os.utime(path, ns=(times[profile].st_atime_ns, times[profile].st_mtime_ns))
+            else:
+                continue
+            fcntl.flock(handles[-1], fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
+        for handle in handles:
+            handle.close()
         yield False
+        return
+    try:
+        yield bool(handles)
     finally:
+        for path, stat in times.items():
+            with contextlib.suppress(OSError):
+                os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
         for handle in handles:
             handle.close()
 

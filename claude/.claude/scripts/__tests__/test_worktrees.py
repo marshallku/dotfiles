@@ -259,6 +259,31 @@ class WorktreesTests(unittest.TestCase):
         macros.unlink()
         self.assertEqual(left(), "bcde", "an idle checkout keeps its newest builds, and dependencies stay")
 
+    def test_gc_cleans_a_clone_nobody_built_in_without_making_it_look_used(self):
+        tree = self.worktree("seeded", days=5)
+        profile = tree / "target/debug"
+        (tree / "Cargo.toml").write_text('[package]\nname = "app"\n')
+        self.git(tree, "add", "Cargo.toml")
+        for unit in ("a" * 16, "b" * 16):
+            (profile / ".fingerprint" / f"app-{unit}").mkdir(parents=True)
+            (profile / "deps").mkdir(exist_ok=True)
+            (profile / "deps" / f"libapp-{unit}.rlib").write_text("x" * 8192)
+        age(tree, 5)
+        age(profile / "deps" / f"libapp-{'a' * 16}.rlib", 9)
+        held = profile / ".cargo-artifact-lock"
+        held.touch()
+        age(profile, 5)
+        with open(held) as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.gc("--apply")
+        self.assertIn("changed 5.0 days ago", self.run_tool("gc").stdout, "a skipped profile is left untouched")
+        held.unlink()
+        age(profile, 5)
+        age(profile / "deps" / f"libapp-{'a' * 16}.rlib", 9)
+        self.assertEqual(self.gc("--apply")["seeded"], "keep")
+        self.assertEqual([path.name for path in (profile / "deps").iterdir()], [f"libapp-{'b' * 16}.rlib"])
+        self.assertIn("changed 5.0 days ago", self.run_tool("gc").stdout)
+
     def test_new_does_not_clone_packages_linked_to_the_main_checkout(self):
         for name, link in (("plain", "../lib"), ("linked", str(self.repo / "lib"))):
             package = self.repo / name
