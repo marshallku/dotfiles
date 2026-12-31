@@ -265,7 +265,8 @@
   "statusLine": {
     "type": "command",
     "command": "~/.claude/statusline.sh",
-    "padding": 1
+    "padding": 1,
+    "refreshInterval": 30
   },
   "enabledPlugins": {
     "rust-analyzer-lsp@claude-plugins-official": true,

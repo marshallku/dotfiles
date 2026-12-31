@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Claude Code status line. A refresh spawns one jq; the transcript is rescanned at most every
+# Claude Code status line. A refresh spawns one jq and harness-line.py; the transcript is rescanned at most every
 # RECAP_INTERVAL seconds, from where the previous scan stopped, so its size never matters.
 
 C_RESET=$'\e[0m'
@@ -168,6 +168,11 @@ if is_int "$SEVEN_D"; then
 fi
 [ -n "$RATE_INFO" ] && LINE2="${LINE2} ${C_DIM}|${C_RESET} ${RATE_INFO}"
 printf '%s\n' "$LINE2"
+
+HARNESS_LINE=~/.claude/scripts/harness-line.py
+SESSION_ID=${TRANSCRIPT##*/}
+[ -f "$HARNESS_LINE" ] &&
+    python3 -I "$HARNESS_LINE" line --color --session "${SESSION_ID%.jsonl}" --dir "${DIR:-.}" 2>/dev/null
 
 # --- Line 3: session title + latest recap, which Claude Code shows inline only once ---
 [ -n "$TRANSCRIPT" ] && [ -f "$TRANSCRIPT" ] || exit 0

@@ -280,6 +280,15 @@ results and not the author's claims. It never blocks: many repositories have che
 unrelated reasons, and a gate there would teach agents to skip the tool. A receipt is a file the
 agent could forge; it guards against misreading, not against lying.
 
+## Harness line — scripts/harness-line.py
+
+`statusline.sh` prints one more line in the session's own pane: `codex r2 · REVISE · 4m   ✓ 3 checks · 2m ago`.
+The review is the session's newest codex review of the last 6 hours, not a plan (`(+2 running)` counts its others); the
+checks are what `verify.py status` says covers the staged content, blank until it has answered.
+`harness-line.py open review|checks` opens the text. The line carries no path, command or review text,
+since a pane can be on a phone. Reads `~/.claude/state`, keeps answers in `~/.cache/harness-line`. Reviews
+run with `--reviewer claude` write no live file and do not show.
+
 ## Lever status item — scripts/lever-status.py
 
 A Lever device plugin cannot read local files or run commands, so the harness pushes instead:

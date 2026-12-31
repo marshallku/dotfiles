@@ -1,7 +1,7 @@
-"""statusline.sh: runs on every refresh, so it must stay at one process and never scan whole transcripts.
+"""statusline.sh: runs on every refresh, so its own lines take one process and never scan whole transcripts.
 
-Each test renders the status line from a fixture input with TMPDIR pointed at a scratch dir, so the
-transcript cache is isolated; a PATH shim records every external command the script executes.
+Each test renders the status line from a fixture input with TMPDIR and HOME pointed at scratch dirs, so the
+transcript cache is isolated and harness-line.py (its own test) is absent; a PATH shim records every external command the script executes.
 """
 import json
 import os
@@ -73,7 +73,7 @@ class StatuslineTest(unittest.TestCase):
 
     def render(self, stdin):
         self.exec_log.write_text("")
-        env = {**os.environ, "TMPDIR": str(self.state), "PATH": f"{self.shim}:{os.environ['PATH']}"}
+        env = {**os.environ, "HOME": str(self.tmp), "TMPDIR": str(self.state), "PATH": f"{self.shim}:{os.environ['PATH']}"}
         proc = subprocess.run([self.BASH, str(SCRIPT)], input=stdin, capture_output=True, text=True,
                               env=env, timeout=10)
         self.assertEqual(proc.returncode, 0, proc.stderr)
