@@ -115,6 +115,24 @@ To find which session did something, or what the owner typed there, use
 `python3 ~/.claude/scripts/cctx.py find <text>` / `sessions` / `prompts <id>` (Claude Code and
 Codex, typed prompts only, with the resume command) instead of writing a transcript parser.
 
+### Knowledge vault
+
+The owner's notes live in Lever; `leverctl` reads and writes them from any machine that has it.
+Where it is missing, skip this section. `~/docs` is a read-only mirror.
+
+- **Look up the work, not only unknown names.** SessionStart lists the notes about this repository.
+  Before non-trivial work, `leverctl get` the ones that bear on it: current state, earlier decisions,
+  known traps, what the last sessions did. When a message leans on something this session does not
+  explain (an earlier decision, a person, an incident, "that thing"), run `leverctl search "<words>"`
+  before asking the owner. Skip `conflicts/`. Say which note you relied on, and check it against the code.
+- **Save** when a unit is done, without asking: a decision and its reason, a root cause, a trap, a
+  changed procedure go to the existing note with `leverctl append <path> --heading Notes --create-heading
+  --if-absent`. Not progress (the nightly catch-up writes that), not what the code or git already says,
+  never a secret. A new note follows the `aide-notes` skill, which asks the owner first.
+- **Correct** a line the work proved wrong instead of adding a second one that contradicts it:
+  `get --json`, change that line, `put --base-version <version>`; on exit 4 read it again. Leave
+  `<!-- aide:slot … -->` blocks alone.
+
 ### Work units, review and commits
 
 - A work unit is the staged index. `git add <exact paths>`, then `/cross-review`; `save.sh`

@@ -149,6 +149,11 @@
           },
           {
             "type": "command",
+            "command": "bash $HOME/.claude/hooks/vault-context.sh",
+            "timeout": 10
+          },
+          {
+            "type": "command",
             "command": "bash $HOME/.claude/scripts/harness-report.sh --tripwire",
             "timeout": 10
           }

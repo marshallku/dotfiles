@@ -70,7 +70,7 @@ export AIDECTL_CONFIG=~/.config/aidectl/catchup   # daily·weekly·topics 쓰기
   3. `aidectl put <path> --base-version V --file <임시.md>` — exit 4면 그사이 바뀐 것: 1부터 다시(새 본문에 같은 수정을 다시 적용). 덮어쓰기는 이 경로로만.
 - **daily**: `aidectl daily YYYY-MM-DD --json`(없으면 템플릿으로 생성)으로 받고 위 절차. `## Tasks`와 `<!-- aide:slot … -->` 블록은 건드리지 마라(사용자·플러그인 소유).
 - **weekly**: 주가 끝났으면 `aidectl periodic weekly YYYY-WNN --json`으로 받고(없으면 템플릿 생성) 위 절차.
-- **topics**: 관련 topic 업데이트. 신규 topic은 명백히 새 주제일 때만, 사용자 확인 후 `aidectl put topics/<cat>/<slug>.md --create-only --file <임시.md>` (exit 3 = 이미 있음 → 내용 비교 후 판단).
+- **topics**: 관련 topic 업데이트. 이번 기간의 기록이 기존 줄을 뒤집었으면(이름·상태·구조·절차가 바뀜) 새 항목만 덧붙이지 말고 그 줄과 `summary:`를 고쳐 쓰기로 바로잡는다. 신규 topic은 명백히 새 주제일 때만, 사용자 확인 후 `aidectl put topics/<cat>/<slug>.md --create-only --file <임시.md>` (exit 3 = 이미 있음 → 내용 비교 후 판단).
 - **`topics/INDEX.md`**: 신규 topic이면 `aidectl append topics/INDEX.md --heading "<카테고리 이름, # 없이>" --create-heading --if-absent --text "<index_line>"`.
 - AIDE에 닿지 않으면(exit 1) **멈추고 보고**한다. 로컬 파일로 대신 쓰지 마라.
 - 읽기(관련 노트 찾기·Read)는 `~/docs` mirror나 `dn search`로 해도 된다. 방금 쓴 내용은 mirror에 1분쯤 늦게 보인다.
@@ -87,7 +87,7 @@ date +%Y-%m-%d > ~/docs/.last-catchup
 
 야간 무인 실행(life-assistant `catchup-queue` 플러그인)에는 사람이 없어 "신규 topic 확인"을 받을 수 없다. 이때 프롬프트가 **큐 모드**를 지시한다. 큐 모드에서는:
 
-- daily/weekly 로그, **기존** topic 노트 Notes 섹션 append 는 평소처럼 자율 수행.
+- daily/weekly 로그, **기존** topic 노트의 Notes 섹션 append 와 틀린 줄 바로잡기는 평소처럼 자율 수행.
 - **신규 topic 노트를 직접 만들지 마라.** 대신 각 후보를 **스풀 파일** `~/docs/.catchup-queue/incoming/<TODAY>.json` 에 적재 (authoritative `~/docs/.catchup-queue/<TODAY>.json` 는 절대 직접 쓰지 마라 — life-assistant 가 뮤텍스 하에 병합):
 
   ```json

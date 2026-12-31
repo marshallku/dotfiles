@@ -206,7 +206,7 @@ def stamp(epoch):
 
 
 def summary(session):
-    return {"tool": session["tool"], "id": session["id"], "cwd": session["cwd"],
+    return {"tool": session["tool"], "id": session["id"], "cwd": session["cwd"], "path": session["path"],
             "last": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(session["last"])),
             "prompts": len(session["prompts"]), "first": session["prompts"][0]["text"] if session["prompts"] else "",
             "resume": resume_command(session)}

@@ -181,6 +181,7 @@ capture: `intent-capture.sh`, off since 2026-06-30 (7,713 runs a week for about 
 | `comment-guard.sh` | PostToolUse | Edit/Write (Bash via `track-bash-edit.sh`) | Comment sensor for the CLAUDE.md comment policy. `scripts/comment_guard.py` (tree-sitter through `uv run --script`, pinned `tree-sitter-language-pack`) extracts the comments a file gained since HEAD (untracked files count whole) in Rust, TS/JS, Go, Bash and Python and reports those with high-precision hits: review/plan references (`codex round 2`, `[P2]`, `(C2b)`, `docs/plans/`), history (`previously`, `HISTORY`), escape hatches (`for now`, placeholder, untracked TODO, a comment on `todo!()`), commented-out code (the body parses as code; Bash, where prose parses too, by code-only shapes), step narration, banners, emphasis, restating the next line. Each finding goes back once per session (`state/comment-guard/<session>.json`, 7-day GC); directives (`eslint-disable`, `nolint`, `SAFETY:`, `shellcheck`, PEP 723 headers) and doc comments are never flagged for length. Never blocks and never touches the index. Measured 2026-11-22: precision 0.86 / recall 0.67 on 98 held-out comments, 0.95 precision on agent-written code; 50–80 ms with a warm uv cache. Track-bash-edit runs it in parallel with the type check. Logs `checked` / `skip` (no_uv, disabled) / `error` (timeout, exit) plus a daily `heartbeat`. Opt-out: `comment-guard-disabled` |
 | `post-typecheck.sh` | PostToolUse | Edit/Write | **The computational sensor.** Runs the project's `tsc --noEmit` / `rust_lints.py check --worktree` (clippy with the personal lint set; falls back to `cargo check` when clippy or the script is unavailable) / `go vet ./...` once per edit and feeds errors back as `additionalContext`. Rust lint hits on the edited file's changed lines are logged as `lint`, not `fail`, so `fail` keeps counting compile errors; a file no default target compiles is `skip reason=not_compiled`. Requires a *local* `tsc` (walks up for workspace hoisting) — bare `npx tsc` resolves to an unrelated binary and silently reports clean. Yarn PnP projects (`.pnp.cjs`) run `yarn tsc --incremental` with build info cached in `~/.cache/post-typecheck` once `yarn bin tsc` resolves. Unchecked file types record one `heartbeat` event a day. Logs every outcome (pass/fail/skip/timeout/checker_error) to the event ledger. **Was silently dead 2026-04-21 → 2026-08-31**: `set -e` + an unguarded pipefail pipeline killed it on the error path only. Runs without `set -e` now — do not re-add it. Opt-out: `post-typecheck-disabled` |
 | `session-start.sh` | SessionStart | — | GC stale state files; rotate `hooks-debug.log` + the two JSONL ledgers; after compaction, re-inject the `pre-compact.sh` snapshot: what the owner typed word for word (the first message and the newest that fit, from `cctx.py prompts --digest`), git state, the work-unit gate. Over 10,000 characters Claude Code would show only a preview, so it is capped. |
+| `vault-context.sh` | SessionStart | — | On `startup`/`clear` in a repository, list the owner's Lever notes about it (`leverctl search <repo>`: up to 4 topics/board notes, the 3 newest daily/log entries) and say to open the ones that bear on the task. A linked worktree counts as its repository. Skips resumed sessions, `claude -p`, and machines without `leverctl`; `conflicts/`, `sources/`, `repo-docs/` and briefings are left out. Exists because agents knew the vault was there but searched it in 1 of 46 sessions (2026-12, both machines). Opt-out: `vault-context-disabled` |
 | `contract-inject.sh` | UserPromptSubmit | — | On `/goal`·`/loop` activation, inject the per-work-unit autonomous-loop contract as additionalContext so the user need not retype it (non-blocking). Opt-out: `contract-inject-disabled` |
 | `skill-route.sh` | UserPromptSubmit | — | **Not registered here**: no personal machine has routes. Register it where `~/.claude/skill-routes` exists (the work Mac). A prompt of up to 40 characters that matches a route in the private `~/.claude/skill-routes` (`<regex>\t<skill>`, see `skill-routes.example`) gets an additionalContext naming the installed skill to invoke. Natural-language "PR 올려줘" reached ship-pr 17 of 40 times on the work Mac; the improvised rest skipped its evidence step. Slash commands, long prompts and skills not installed for the receiving runtime (Claude: `~/.claude/skills`, project `.claude/skills`; Codex via the bridge: `~/.agents/skills`, `~/.codex/skills`) pass untouched; plugin skills are not routed. Opt-out: `skill-route-disabled` |
 | `verification-gate.sh` | Stop | — | Block stop once/session when code changed but no test/e2e/run/deploy command was actually executed this session (scans executed Bash commands, not output text; excludes build/typecheck). Single-shot, so a genuinely-N/A change is handled by stating the reason once. Opt-out: `verify-gate-disabled` |
@@ -334,6 +335,14 @@ results, reminders, hook feedback, command wrappers, skill bodies, sidechains an
 `external-import-` copies are skipped; `claude -p` / `codex exec` sessions only with `--all`.
 Agents had re-written a parser for this 195 times in a month.
 
+## Notes from every machine — share-transcripts.sh
+
+The nightly note catch-up reads only its own machine's transcripts, so work done elsewhere never
+reached the notes. `scripts/share-transcripts.sh HOST` copies the last 2 days' typed sessions there
+over ssh, to the same paths under the remote home; `--install HOST` runs it at 23:50 and 01:50
+(systemd user timer, before the 23:59 and 02:00 catch-ups), `--remove` undoes it. The copies show up
+in the receiving machine's `cctx.py`, where `claude --resume` cannot open them.
+
 ## Disk — reap-disk.sh
 
 Disk that refills by itself is a scheduler's job, not an agent turn's (49 agent `rm -r` denials
@@ -393,8 +402,8 @@ CLAUDE.md comment policy). The incidents that produced those rules live here.
   call ignored SIGTERM (a 180 s `/ask-codex` ran past 10 min). Its perl fallback exists because macOS
   without Homebrew on PATH (ssh, launchd) skipped the type checker as `no_timeout_binary`.
   `hook_log`/`hook_event` replaced 9 hand-rolled `log()` functions that stamped `%H:%M:%S` without a
-  date and lost history at the 5 MB rotation. Per-repo handoffs exist because one global `latest.md`
-  handed repo A's state to a session in repo B. `STOP_REPLY_NOTE` exists because English Stop
+  date and lost history at the 5 MB rotation.
+  `STOP_REPLY_NOTE` exists because English Stop
   reasons got English replies ("한글로 말해줘" typed 48 times on two machines).
 - **`post-typecheck.sh`**: once emitted a bare `{"hookSpecificOutput":{"message":…}}` without
   `hookEventName`. Before Yarn PnP support 1,799 of 2,664 TS edits on the work machine skipped as
