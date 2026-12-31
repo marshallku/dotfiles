@@ -14,10 +14,6 @@
 #   codex-review.sh --focus security             # focused review
 #   codex-review.sh --context "user asked to..." # inline intent brief
 #   codex-review.sh --context-file /tmp/brief.md # intent brief from file
-#   codex-review.sh --intent-file ~/docs/sources/sessions/.../intent.md  # structured
-#                                                # SourceItem intent (preferred:
-#                                                # changes the review framing to
-#                                                # code-vs-intent comparison)
 #   codex-review.sh --resume ...                 # VERDICT-loop round 2+: resume
 #                                                # the previous review thread so
 #                                                # codex keeps its prior analysis
@@ -50,7 +46,6 @@ MODE="branch"
 FOCUS=""
 CONTEXT=""
 CONTEXT_FILE=""
-INTENT_FILE=""
 SESSION_ID=""
 FILE_LIST=""
 RESUME=0
@@ -60,7 +55,7 @@ TIMEOUT="${CODEX_REVIEW_TIMEOUT:-540}"
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --base|--session|--files|--focus|--context|--context-file|--intent-file|--response-file|--reviewer)
+        --base|--session|--files|--focus|--context|--context-file|--response-file|--reviewer)
             [[ $# -ge 2 ]] || { echo "[codex-review] $1 requires a value" >&2; exit 2; } ;;
     esac
     case "$1" in
@@ -102,10 +97,6 @@ while [[ $# -gt 0 ]]; do
             CONTEXT_FILE="$2"
             shift 2
             ;;
-        --intent-file)
-            INTENT_FILE="$2"
-            shift 2
-            ;;
         --response-file)
             RESPONSE_FILE="$2"
             shift 2
@@ -142,36 +133,6 @@ if [[ -n "$CONTEXT_FILE" ]]; then
         exit 2
     fi
     CONTEXT=$(cat "$CONTEXT_FILE")
-fi
-
-# Intent file takes precedence — it carries structured fields the prompt
-# can index against (goal / acceptance_criteria / out_of_scope / assumptions).
-# When supplied, the review reframes from "is this good code?" to "does this
-# diff match the captured intent?".
-INTENT_GOAL=""
-INTENT_AC=""
-INTENT_OOS=""
-INTENT_ASSUMP=""
-INTENT_E2E=""
-INTENT_COMMIT_SUMMARY=""
-INTENT_AVAILABLE=0
-if [[ -n "$INTENT_FILE" ]]; then
-    if [[ ! -f "$INTENT_FILE" ]]; then
-        echo "[codex-review] intent file not found: $INTENT_FILE" >&2
-        exit 2
-    fi
-    INTENT_FM=$(awk '/^---$/{c++; if(c==2)exit; next} c==1' "$INTENT_FILE")
-    INTENT_GOAL=$(awk '/^goal: /{sub(/^goal: /, ""); print; exit}' <<< "$INTENT_FM")
-    INTENT_COMMIT_SUMMARY=$(awk '/^commit_summary: /{sub(/^commit_summary: /, ""); print; exit}' <<< "$INTENT_FM")
-    INTENT_AC=$(awk '/^acceptance_criteria:$/{f=1; next} f && /^[a-z_]+:/{f=0} f && /^  - /' <<< "$INTENT_FM")
-    INTENT_OOS=$(awk '/^out_of_scope:$/{f=1; next} f && /^[a-z_]+:/{f=0} f && /^  - /' <<< "$INTENT_FM")
-    INTENT_ASSUMP=$(awk '/^assumptions:$/{f=1; next} f && /^[a-z_]+:/{f=0} f && /^  - /' <<< "$INTENT_FM")
-    INTENT_E2E=$(awk '/^verification:$/{f=1; next} f && /^[a-z_]+:/ && !/^  /{f=0} f && /^  e2e: /{sub(/^  e2e: /, ""); print; exit}' <<< "$INTENT_FM")
-    if [[ -z "$INTENT_GOAL" || -z "$INTENT_AC" || -z "$INTENT_OOS" ]]; then
-        echo "[codex-review] intent file missing required fields (goal / acceptance_criteria / out_of_scope): $INTENT_FILE" >&2
-        exit 2
-    fi
-    INTENT_AVAILABLE=1
 fi
 
 RUNNER="$(cd "$(dirname "$0")" && pwd)/${REVIEWER}-exec.sh"
@@ -349,7 +310,7 @@ if [[ -z "$RAW_DIFF" && "$MODE" == staged ]]; then
     exit 2
 fi
 
-if [[ -z "$RAW_DIFF" && "$RESUME" == "0" && -z "$CONTEXT" && "$INTENT_AVAILABLE" == "0" && ! -f "$REVIEW_STATE" ]]; then
+if [[ -z "$RAW_DIFF" && "$RESUME" == "0" && -z "$CONTEXT" && ! -f "$REVIEW_STATE" ]]; then
     echo "## Summary" >&2
     echo "No diff to review (${DIFF_DESC})." >&2
     echo ""
@@ -365,39 +326,7 @@ fi
 
 CONTEXT_SECTION=""
 INTENT_CHECK=""
-if [[ "$INTENT_AVAILABLE" = "1" ]]; then
-    CONTEXT_SECTION=$(cat <<EOF
-
---- TASK INTENT (captured before implementation, SourceItem at ${INTENT_FILE}) ---
-Goal: ${INTENT_GOAL}
-Commit summary (will be in git log): ${INTENT_COMMIT_SUMMARY}
-
-Acceptance criteria (every item must be verifiable from the diff):
-${INTENT_AC}
-
-Out of scope (the diff must NOT touch any of these):
-${INTENT_OOS}
-
-Author assumptions (flag if any are violated by the diff):
-${INTENT_ASSUMP}
-
-E2E verification declared: ${INTENT_E2E}
---- END TASK INTENT ---
-EOF
-)
-    INTENT_CHECK="
-This review is primarily a CODE-VS-INTENT comparison, not a generic quality pass.
-
-For each acceptance_criteria item, locate the change in the diff that satisfies it. If you cannot, or it fails on a path a real user, caller or operator takes, raise it as CRITICAL with the label [INTENT-MISMATCH] and the unmet criterion.
-
-For each out_of_scope item, scan the diff for any touch on it. Any touch is CRITICAL [INTENT-MISMATCH].
-
-If any author assumption is invalidated by the diff (e.g. assumption said \"X stays unchanged\" but X was changed), raise CRITICAL [INTENT-MISMATCH].
-
-Read each criterion within the scope the intent states. A counterexample that needs input, syntax or event ordering outside that scope, or that the system does not receive in practice, is INFORMATIONAL, not CRITICAL, even when the criterion is worded absolutely.
-
-Generic code-quality issues outside the intent should be tagged [CODE-DEFECT] in CRITICAL and be limited to genuine breakage (security / correctness / type safety) under the AGENTS.md CRITICAL bar. Suppress style, naming, future-improvement noise per AGENTS.md."
-elif [[ -n "$CONTEXT" ]]; then
+if [[ -n "$CONTEXT" ]]; then
     CONTEXT_SECTION=$(cat <<EOF
 
 --- TASK CONTEXT (from the author) ---

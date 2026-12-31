@@ -624,16 +624,6 @@ print(json.dumps({"type":"result", "subtype":"success", "session_id":session,
         self.review("--session", "s1")
         self.assertIn("+forced = True", (self.root / "prompt").read_text())
 
-    def test_intent_lookup_uses_shared_repo_hash(self):
-        intent = self.root / "intent.md"
-        intent.write_text("---\ngoal: Implement feature\nacceptance_criteria:\n  - feature enabled\nout_of_scope:\n  - unrelated changes\n---\n")
-        self.shell(f'printf "%s\\n" "{intent}" > "$HOME/.claude/state/intent-active-s1-$(repo_hash "$PWD").path"')
-        path = self.shell('REPO_HASH=$(repo_hash "$(git rev-parse --show-toplevel)"); cat "$HOME/.claude/state/intent-active-s1-${REPO_HASH}.path"')
-        self.assertEqual(path, str(intent))
-        self.write("code.py", "feature = True\n")
-        self.review("--session", "s1", "--intent-file", path)
-        self.assertIn("Goal: Implement feature", (self.root / "prompt").read_text())
-
     def test_requirements_file_is_not_treated_as_documentation(self):
         self.write("requirements.txt", "dependency==1.0\n")
         self.assertEqual(self.gate()["hookSpecificOutput"]["permissionDecision"], "deny")

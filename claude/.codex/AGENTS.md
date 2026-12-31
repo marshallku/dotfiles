@@ -209,20 +209,20 @@ VERDICT: APPROVED
 
 ---
 
-## Intent-Aware Review (when TASK INTENT is supplied)
+## Intent-Aware Review (when TASK CONTEXT is supplied)
 
-When the review prompt contains a `--- TASK INTENT ---` section with structured fields (`goal`, `acceptance_criteria`, `out_of_scope`, `assumptions`), this is a **code-vs-intent comparison**, not a generic quality pass. The intent was captured before implementation and persisted as a SourceItem in `~/docs/sources/sessions/`.
+The `--- TASK CONTEXT ---` section states what the author was asked to do: the request, its acceptance criteria, what is out of scope and the trade-offs already decided. Judge the diff against it, not only as code.
 
 ### Classification (mandatory tag on every CRITICAL)
 
 Every CRITICAL finding MUST be prefixed with exactly one of these labels:
 
-- **[INTENT-MISMATCH]** — diff does not match the captured intent
-  - An `acceptance_criteria` item is not satisfied by any change in the diff, or fails on a path a
+- **[INTENT-MISMATCH]** — diff does not match the stated intent
+  - An acceptance criterion is not satisfied by any change in the diff, or fails on a path a
     real user, caller or operator takes. A counterexample outside the scope the intent states is
     INFORMATIONAL, even when the criterion is worded absolutely.
-  - An `out_of_scope` item is touched by the diff
-  - An author `assumption` is invalidated by the diff (e.g. assumption said "X stays untouched" but X changed)
+  - Something stated as out of scope is touched by the diff
+  - A stated assumption is invalidated by the diff (e.g. assumption said "X stays untouched" but X changed)
 - **[CODE-DEFECT]** — diff has a genuine code defect unrelated to intent
   - Security (SQL/command/XSS injection, missing auth checks, hardcoded secrets, etc.)
   - Correctness (race conditions, off-by-one, null/undefined propagation)
@@ -233,7 +233,7 @@ The classification matters because Claude routes them differently — INTENT-MIS
 
 ### Acceptance-criteria verification
 
-For each `acceptance_criteria` item, locate the specific change in the diff that satisfies it. If you cannot, that item is `[INTENT-MISMATCH]`. Be concrete:
+For each acceptance criterion, locate the specific change in the diff that satisfies it. If you cannot, that item is `[INTENT-MISMATCH]`. Be concrete:
 
 ```
 ## CRITICAL

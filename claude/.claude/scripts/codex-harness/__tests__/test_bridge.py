@@ -134,16 +134,6 @@ class BridgeTests(unittest.TestCase):
         self.env["HARNESS_READ_ONLY_CHILD"] = "1"
         self.assertEqual(self.hook("SessionStart", source="startup"), {})
 
-    def test_plan_requires_recall_then_accepts_it(self):
-        dn = self.home / "docs/scripts/dn"
-        dn.parent.mkdir(parents=True)
-        dn.write_text("#!/bin/sh\nexit 0\n")
-        dn.chmod(0o755)
-        result = self.hook("PreToolUse", tool_name="update_plan", tool_input={})
-        self.assertEqual(result["hookSpecificOutput"]["permissionDecision"], "deny")
-        self.hook("PostToolUse", tool_name="Bash", tool_input={"command": "dn search harness"})
-        self.assertEqual(self.hook("PreToolUse", tool_name="update_plan", tool_input={}), {})
-
     def test_installer_is_idempotent_and_preserves_conflicts(self):
         command = ["python3", str(HARNESS / "install.py")]
         for _ in range(2):

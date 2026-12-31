@@ -132,17 +132,6 @@
             "onFailure": "block"
           }
         ]
-      },
-      {
-        "matcher": "ExitPlanMode",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bash $HOME/.claude/hooks/plan-ssot-gate.sh",
-            "timeout": 15,
-            "onFailure": "block"
-          }
-        ]
       }
     ],
     "SessionStart": [
@@ -183,11 +172,6 @@
           {
             "type": "command",
             "command": "bash $HOME/.claude/hooks/contract-inject.sh",
-            "timeout": 5
-          },
-          {
-            "type": "command",
-            "command": "bash $HOME/.claude/hooks/skill-route.sh",
             "timeout": 5
           },
           {

@@ -19,7 +19,7 @@ STATE_DIR="$HOME/.claude/state"
 if [ -d "$STATE_DIR" ]; then
     find "$STATE_DIR" -maxdepth 1 -type f \( \
         -name "dirty-*.log" -o -name "dirty-*.log.resolved" -o -name "stop-blocked-*" -o -name "verify-blocked-*" \
-        -o -name "ssot-checked-*" -o -name "compact-reinject-*" -o -name "bash-mark-*" \
+        -o -name "compact-reinject-*" -o -name "bash-mark-*" \
         -o -name "review-reminded-*" -o -name "review-stop-*" \
         \) -mtime +1 -delete 2>/dev/null || true
 
@@ -28,11 +28,6 @@ if [ -d "$STATE_DIR" ]; then
     if [ -d "$STATE_DIR/codex-live" ]; then
         find "$STATE_DIR/codex-live" -maxdepth 1 -type f -mtime +7 -delete 2>/dev/null || true
     fi
-
-    # intent-active-* 는 intent-capture 훅이 꺼져 있어 잔해다. 하루가 아니라 7일 창인 것은
-    # 훅을 다시 켰을 때 장기 세션의 진짜 마커를 지우지 않기 위해서다.
-    find "$STATE_DIR" -maxdepth 1 -type f -name "intent-active-*" \
-        -mtime +7 -delete 2>/dev/null || true
 
     # 승인은 스테이징된 tree마다 하나씩 쌓인다 (reviewed-<repo>-<tree>).
     # 커밋되면 쓸모없어지므로 7일 지난 것은 지운다. 미커밋 승인이 지워져도 재리뷰면 된다.

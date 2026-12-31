@@ -40,7 +40,6 @@ case "$CMD" in
     *) KINDS="none" ;;
 esac
 if [ "$KINDS" = "none" ] || { [ -n "$KINDS" ] && ! printf '%s\n' "$KINDS" | grep -qvE '^save '; }; then
-    log "allow: parser found no raw git commit"
     echo '{}'
     exit 0
 fi

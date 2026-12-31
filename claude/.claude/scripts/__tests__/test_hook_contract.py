@@ -1,6 +1,6 @@
 """Every PreToolUse decision must use the shape Claude Code honours, from the deployed layout.
 
-careful-with-judge, protect-secrets, freeze and plan-ssot-gate printed a top-level
+careful-with-judge, protect-secrets and freeze printed a top-level
 {permissionDecision} that Claude Code ignores, so they blocked nothing (rm -rf / included)
 until 2026-11-14. Their own logs said "deny", which is why nobody noticed. These tests run
 each hook through ~/.claude/hooks the way Claude Code does and check what it would obey.
@@ -115,13 +115,6 @@ class HookContractTests(unittest.TestCase):
         edit = lambda path: self.decision(self.run_hook("freeze.sh", {"tool_input": {"file_path": path}}))
         self.assertEqual(edit("/work/other/x.py"), "deny")
         self.assertEqual(edit("/work/allowed/x.py"), "allow")
-
-    def test_plan_gate_denies_until_the_ssot_was_consulted(self):
-        dn = self.home / "docs/scripts/dn"
-        dn.parent.mkdir(parents=True)
-        dn.write_text("#!/bin/sh\nexit 0\n")
-        dn.chmod(0o755)
-        self.assertEqual(self.decision(self.run_hook("plan-ssot-gate.sh", {"tool_input": {}})), "deny")
 
     def test_gh_merge_policy_fails_closed_without_its_checker(self):
         merge = {"tool_input": {"command": "gh pr merge 12 --squash"}, "cwd": str(self.root)}

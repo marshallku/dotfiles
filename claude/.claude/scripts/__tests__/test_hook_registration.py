@@ -76,28 +76,6 @@ class HookRunTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout or "{}")
 
-    def transcript(self, *commands):
-        path = self.root / "t.jsonl"
-        with path.open("w") as stream:
-            for cmd in commands:
-                stream.write(json.dumps({"type": "assistant", "message": {"content": [
-                    {"type": "tool_use", "name": "Bash", "input": {"command": cmd}}]}}) + "\n")
-        return str(path)
-
-    def plan_decision(self, transcript):
-        output = self.run_hook("plan-ssot-gate.sh", {"tool_input": {}, "transcript_path": transcript})
-        return output.get("hookSpecificOutput", {}).get("permissionDecision", "allow")
-
-    def test_plan_gate_reads_the_transcript(self):
-        self.assertEqual(self.plan_decision(self.transcript("ls", "git status")), "deny")
-        self.assertEqual(self.plan_decision(self.transcript("ls", "cd ~/docs && dn search 'hook event'")), "allow")
-        self.assertEqual(self.plan_decision(self.transcript("echo dn searching")), "deny")
-
-    def test_plan_gate_allows_an_early_consult_in_a_long_transcript(self):
-        # grep -q exiting early broke jq's pipe; under pipefail that denied a valid consult.
-        commands = ["dn search early"] + [f"echo {'x' * 2000} {i}" for i in range(400)]
-        self.assertEqual(self.plan_decision(self.transcript(*commands)), "allow")
-
     def test_compaction_restores_what_the_owner_typed_within_the_context_limit(self):
         repo = self.root / "repo"
         repo.mkdir()

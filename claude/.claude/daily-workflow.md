@@ -66,8 +66,6 @@ claude --resume          # 이전 세션 자체를 이어서
 
 ```
 @code-reviewer     # 일반 리뷰 (worktree 격리)
-@security-reviewer # 보안 전용 (OWASP 포커스, 읽기 전용)
-@codex-reviewer    # 외부 모델(Codex)로 크로스체크 — 다른 failure mode
 ```
 
 에이전트는 별도 worktree에서 독립 실행. 메인 작업을 방해하지 않음.
@@ -110,20 +108,6 @@ tabd는 SSH 친화적 단일 Rust 바이너리(daemon-shared chromium) — 별�
 3. APPROVED 후 commit + push
 
 여러 작업 단위를 이어서 돌리려면 `/goal`(구현→테스트→e2e→cross-review→save.sh 게이트가 자동 주입됨). PR이 필요하면 `~/save.sh` 후 `gh pr create`.
-
----
-
-## 문서 업데이트
-
-코드를 바꾼 후 관련 문서가 걱정되면:
-
-```
-@doc-updater
-```
-
-- git diff 기반으로 영향받는 기존 문서만 찾아서 업데이트
-- 새 파일 생성 안 함 (기존 문서 수정만)
-- worktree 격리 실행
 
 ---
 
@@ -193,7 +177,6 @@ claude -p "TODO.md에 있는 작업들을 순서대로 구현해줘" \
 ```
 /goal 새 대시보드 위젯 추가
 # plan → 구현 → 유닛 → tabd e2e(스크린샷) → cross-review → save.sh 게이트 자동 주입
-@security-reviewer    # 보안 민감 시 추가
 ```
 
 ### "대규모 리팩토링"
@@ -202,8 +185,6 @@ claude -p "TODO.md에 있는 작업들을 순서대로 구현해줘" \
 # 계획 수립 (/codex-plan으로 pressure-test)
 # 코드 수정
 @code-reviewer              # 일반 리뷰
-@security-reviewer          # 보안 리뷰
-@doc-updater                # 문서 반영
 /cross-review
 ~/save.sh
 ```
@@ -248,14 +229,12 @@ claude -p "이 프로젝트의 테스트 커버리지를 80%로 올려줘" \
 
 > `/ship`·`/review`·`/verify`·`/handoff`는 2026-06-01 제거 (자동화가 흡수). 커밋=`~/save.sh`+pre-commit-gate, 셀프리뷰=`/cross-review`, 시각검증=게이트 e2e 단계(tabd), 핸드오프=`auto-handoff.sh` Stop hook.
 
-### Agents (4개, @로 호출)
+### Agents (2개, @로 호출)
 
 | Agent | 호출 | 특성 |
 |-------|------|------|
 | code-reviewer | `@code-reviewer` | worktree 격리, 읽기 전용 |
-| security-reviewer | `@security-reviewer` | OWASP 포커스, 읽기 전용 |
-| codex-reviewer | `@codex-reviewer` | 외부 모델 크로스체크, read-only sandbox |
-| doc-updater | `@doc-updater` | worktree 격리, 문서만 수정 |
+| scout | `@scout` | Sonnet, 읽기 전용 검색·요약 |
 
 ### Shell 함수 (3개)
 

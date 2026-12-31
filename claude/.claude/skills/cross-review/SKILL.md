@@ -115,18 +115,10 @@ foreground, `timeout: 600000`. 변경된 패키지마다 `cargo clippy --all-tar
 Claude 리뷰어는 Read/Glob/Grep만 제공하고 Bash·Edit·Write·MCP·훅·다른 스킬은 로드하지 않는다.
 관련 파일은 직접 읽지만 테스트 실행은 구현 주체가 맡고 리뷰어는 그 결과를 검증한다.
 
-현재 저장소와 세션 ID를 확인한다. `--session`은 HEAD → index만 검토하므로 기준점·`--base`가
+현재 세션 ID를 확인한다. `--session`은 HEAD → index만 검토하므로 기준점·`--base`가
 필요 없다(`--base`를 주면 거부한다).
 
-```bash
-. "$HOME/.claude/hooks/_lib.sh"
-REPO_ROOT=$(git rev-parse --show-toplevel)
-REPO_HASH=$(repo_hash "$REPO_ROOT")
-INTENT_MARKER="$HOME/.claude/state/intent-active-${SESSION_ID}-${REPO_HASH}.path"
-```
-
-활성 intent가 있으면 `--intent-file`로 전달한다. 없으면 150단어 이하의 brief 파일에
-요구사항만 쓴다: 원래 사용자 요청, 수용 기준, 범위 밖, 의도적으로 정한 트레이드오프, 미구현 사항.
+150단어 이하의 brief 파일에 요구사항만 쓴다: 원래 사용자 요청, 수용 기준, 범위 밖, 의도적으로 정한 트레이드오프, 미구현 사항.
 "모든·항상·절대" 같은 절대적 요구에는 지원 범위(입력 형식, 문법, 값 범위)를 함께 적는다.
 리뷰어는 그 범위 밖 반례를 CRITICAL로 올리지 않는다.
 작성자의 자기 평가("안전하다", "검증했다", 구현이 옳은 이유)는 쓰지 않는다. 리뷰어를 그 프레임에 묶는다.
@@ -135,8 +127,6 @@ INTENT_MARKER="$HOME/.claude/state/intent-active-${SESSION_ID}-${REPO_HASH}.path
 운영에서 만나는 가장 큰 입력(메모리·시간·쿼리 수), 바뀐 동작에 기대는 쪽(호출자·저장된 데이터·다른 플랫폼), 실제 환경에서 확인한 방법. 임시 파일은 저장소 밖에 둔다.
 
 ```bash
-bash ~/.claude/scripts/codex-review.sh --reviewer "$REVIEWER" --session "$SESSION_ID" --intent-file "$INTENT_FILE"
-# intent가 없는 경우
 bash ~/.claude/scripts/codex-review.sh --reviewer "$REVIEWER" --session "$SESSION_ID" --context-file "$BRIEF"
 ```
 
@@ -163,7 +153,7 @@ Bash 호출은 foreground, `timeout: 600000`을 사용한다. Round 1에는 `--r
 접근을 바꾸거나(실제 파서·도구 출력 사용, 코드를 지우거나 범위를 좁히기) 지원 범위를 response에 명시한다.
 brief는 고치지 않는다. brief가 바뀌면 context hash가 달라져 라운드 1부터 다시 시작하고 이전 지적 기록을 잃는다.
 리뷰어가 `class remains:`로 알려준 종류도 같다.
-원래 intent/brief는 유지하고, 같은 명령에 다음 인자를 추가한다:
+원래 brief는 유지하고, 같은 명령에 다음 인자를 추가한다:
 
 ```bash
 bash ~/.claude/scripts/codex-review.sh --reviewer "$REVIEWER" --session "$SESSION_ID" --context-file "$BRIEF" \

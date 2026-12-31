@@ -87,8 +87,6 @@ are implemented only in the original scripts, not duplicated in the adapter.
 - Codex patches expand into per-file events, including deletes and both move paths.
 - Bash commands feed a small per-session command ledger for the shared verification
   heuristic; Codex's unstable transcript format is not parsed.
-- `update_plan` uses the existing SSoT gate; Codex has no Claude ExitPlanMode event.
-  Plans written directly in conversation rely on the instruction above.
 - Legacy `deny` output is normalized. Codex does not support hook `ask`, so those
   operations are denied with an explanation for the user to run them manually.
 - These are tool guardrails, not an OS sandbox: shell/MCP file writes do not become
