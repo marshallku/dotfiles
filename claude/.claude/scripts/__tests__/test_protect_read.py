@@ -148,10 +148,14 @@ class ProtectReadTests(unittest.TestCase):
                 self.assertEqual(self.policy([entry], {**walk, "tool_input": {"command": command}}), "deny", (entry, command))
             for command in ("rg SECRET -g '!caption.txt'", "find . -name caption.txt -prune -o -print"):
                 self.assertEqual(self.policy([entry], {**walk, "tool_input": {"command": command}}), "allow", (entry, command))
+        for levels, verdict in ((1, "allow"), (2, "deny")):  # a file at the last level is read, a folder is only named
+            command = {"command": f"rg SECRET --max-depth {levels}"}
+            self.assertEqual(self.policy(["~/w/a/caption.txt"], {**walk, "tool_input": command}), verdict, levels)
 
     def test_newline_starts_a_new_command(self):
         self.assertEqual(self.bash("true\nrg SECRET"), "deny")
-        self.assertEqual(self.bash("cd src\nrg SECRET"), "deny")  # cd may fail; the walk can still start here
+        self.assertEqual(self.bash("cd src\nrg SECRET"), "allow")
+        self.assertEqual(self.bash("cd missing\nrg SECRET"), "deny")  # the cd fails, so the walk starts here
         self.assertEqual(self.bash("python3 -c 'a = 1\nprint(a)'"), "allow")
 
     def test_backticks_are_command_substitution(self):
@@ -206,8 +210,55 @@ class ProtectReadTests(unittest.TestCase):
                         "git status", "git commit -m 'update vault runner'", "ls -lr ~/dev"):
             self.assertEqual(self.bash(command), "allow", command)
         self.assertEqual(self.bash("rg SECRET", cwd=self.home / "dotfiles"), "allow")
-        # Conservative: a bare word that names the denied dir from its parent counts as a path.
-        self.assertEqual(self.bash("echo vault"), "deny")
+
+    def test_a_walk_is_judged_where_it_runs(self):
+        away = self.home / "other"
+        (away / "sub").mkdir(parents=True)
+        for command in (f"cd {away} && rg SECRET", f"cd {away}; find . -type f", f"cd {away} && cd sub && ls -R",
+                        f"(cd {away} && grep -r x .)", f"mkdir -p {away} && cd {away} && rg SECRET",
+                        f"cd {away} || exit 1; rg SECRET", f"for i in 1 2; do (cd {away} && rg $i); done; true"):
+            self.assertEqual(self.bash(command), "allow", command)
+        for command in (f"(cd {away}); rg SECRET", f"cd {away} | cat; rg SECRET", f"false && cd {away}; rg SECRET",
+                        f"if test -d x; then cd {away}; fi; rg SECRET", f"cd {away}; cd -; rg SECRET",
+                        f"cd {away} & rg SECRET", f"for d in a; do rg SECRET; cd {away}; done",
+                        f"echo $(cd {away}); rg SECRET", "for i in 1; do rg SECRET; done", "if true; then rg SECRET; fi",
+                        "{ rg SECRET; }", "! rg SECRET", "bash -lc 'rg SECRET'", f"cd {away} && (cd {self.repo}; rg SECRET)"):
+            self.assertEqual(self.bash(command), "deny", command)
+        self.assertEqual(self.bash("ls", cwd=self.repo / "vault"), "deny")
+        self.assertEqual(self.bash("cd ../src && ls", cwd=self.repo / "vault"), "allow")
+
+    def test_a_walk_starts_from_the_paths_it_names(self):
+        for command in ("grep -rn x src/*.py", "grep -rn -A 3 x src", "grep -rnA3 -e x src", "ls | rg x",
+                        "find ~ -maxdepth 1 -name x", "find ~/dev -maxdepth 2", "tree -L 1 ~/dev", "du -sh ~/dev/proj",
+                        "cp -r src ~/dev", "rsync -a src/ ~/dev/", "tar -xzf /tmp/x.tgz -C ~/dev", "tar tzf /tmp/x.tgz",
+                        "rg x -g '!vault' -g '!other'", "find . -name node_modules -prune -o -name vault -prune -o -print",
+                        r"find . \( -name .git -o -name vault \) -prune -o -print",
+                        "find . -name '*.py' -not -path '*/vault/*' -print"):
+            self.assertEqual(self.bash(command), "allow", command)
+        for command in ("grep -rn -A 3 SECRET", "grep -rnA 3 SECRET", "grep -r SECRET ../*", "rg SECRET ~/dev/{proj,other}",
+                        "rg SECRET 2>/dev/null", "find ~/dev -maxdepth 3", "rg --file /dev/null ~/dev", "grep -r --file=x vault",
+                        "rg --regexp x ~/dev", "rg --files ~/dev", "find ~/dev -maxdepth 1 -exec grep -r x {} +",
+                        "tree -L 3 ~/dev", "du ~/dev", "tar -czf /tmp/x.tgz -C ~/dev proj", "cp -r ~/dev /tmp/x",
+                        "rg x -g '!vault' -g '*.txt'", "find . -name '*.py' -o -not -path '*/vault/*' -print",
+                        "find . -print -not -path '*/vault/*'", "find . -name node_modules -prune -o -print",
+                        "cat ~/dev/proj/{vault,src}/a/caption.txt"):
+            self.assertEqual(self.bash(command), "deny", command)
+
+    def test_text_is_not_mistaken_for_paths_or_commands(self):
+        prose = "**Why:** a tree of x\n\ntree the tool\n/** doc */ **3 **same**\nfind the vault, it's here"
+        code = "tree = 2 ** 3\nvault = dict(**opts)\n'/** doc */'\nrg = 1"
+        for command in (f"cat > notes.md <<'E'\n{prose}\nE", f"python3 - <<'E'\n{code}\nE", f'python3 -c "{code}"',
+                        f"git commit -m \"$(cat <<'E'\n{prose}\nE\n)\"", "git commit -m 'read ~/dev/proj/vault less'",
+                        "echo vault", "ls | grep -v vault", "grep -rn '~/dev/proj/vault' src", "ls # find . in vault",
+                        "ls src\n# rg SECRET", "sed -n 's/a**b/c/p' src/run.py", "echo $((2 ** 3))",
+                        "ssh far 'grep -r x ~/dev/proj/vault'"):
+            self.assertEqual(self.bash(command), "allow", command)
+        for command in ("echo vault | xargs ls", "ls $(echo vault)", "python3 -c \"import os; os.listdir('vault')\"",
+                        "python3 - <<'E'\nopen('vault/a/caption.txt')\nE", 'echo "$(cat vault/a/caption.txt)"',
+                        "cat > x.sh <<'E'\nrg SECRET\nE\nbash x.sh", "eval 'rg SECRET'",
+                        "ssh localhost 'cat ~/dev/proj/vault/x'", "cat < vault/a/caption.txt",
+                        "diff <(cat vault/a/caption.txt) x", "grep -f vault/a/caption.txt src/run.py"):
+            self.assertEqual(self.bash(command), "deny", command)
 
     def test_file_tools(self):
         target = str(self.repo / "vault/a/caption.txt")
