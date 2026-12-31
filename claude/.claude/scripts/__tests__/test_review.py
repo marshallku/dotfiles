@@ -94,6 +94,7 @@ print(json.dumps({"type":"result", "subtype":"success", "session_id":session,
         # rustup finds its toolchains under HOME.
         self.env.setdefault("RUSTUP_HOME", str(Path.home() / ".rustup"))
         self.env.pop("HARNESS_REQUIRED_REVIEWER", None)
+        self.env.pop("AIDE_TERMINAL_SOCKET", None)  # else a run in a Lever pane writes on its real card
         self.git("init", "-q", "-b", "main")
         self.git("config", "user.email", "test@example.invalid")
         self.git("config", "user.name", "Test")

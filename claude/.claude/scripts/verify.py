@@ -96,10 +96,12 @@ def summarize(log, failed, tail):
 
 
 def notify_lever():
-    command = [sys.executable, "-I", str(Path(__file__).resolve().parent / "lever-status.py"), "push"]
+    scripts = Path(__file__).resolve().parent
+    quiet = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
     try:
-        subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         start_new_session=True)
+        subprocess.Popen([sys.executable, "-I", str(scripts / "lever-status.py"), "push"],
+                         start_new_session=True, **quiet)
+        subprocess.run([sys.executable, "-I", str(scripts / "harness-line.py"), "card"], check=False, **quiet)
     except OSError as error:
         print(f"[verify] Lever not updated: {error}", file=sys.stderr)
 

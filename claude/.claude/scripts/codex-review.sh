@@ -135,7 +135,8 @@ if [[ -n "$CONTEXT_FILE" ]]; then
     CONTEXT=$(cat "$CONTEXT_FILE")
 fi
 
-RUNNER="$(cd "$(dirname "$0")" && pwd)/${REVIEWER}-exec.sh"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+RUNNER="$SCRIPT_DIR/${REVIEWER}-exec.sh"
 if [[ ! -x "$RUNNER" ]]; then
     echo "[codex-review] runner missing: $RUNNER" >&2
     exit 2
@@ -493,7 +494,11 @@ printf '%s' "$PROMPT" > "$PROMPT_FILE"
 
 # Best-effort and detached from our output, so a caller reading it never waits for Lever.
 lever_status() {
-    (sleep "$1"; python3 -I "$(dirname "$0")/lever-status.py" push) </dev/null >/dev/null 2>&1 &
+    (sleep "$1"; python3 -I "$SCRIPT_DIR/lever-status.py" push) </dev/null >/dev/null 2>&1 &
+}
+
+lever_card() {
+    python3 -I "$SCRIPT_DIR/harness-line.py" card --session "${SESSION_ID:-${CLAUDE_CODE_SESSION_ID:-}}" </dev/null >/dev/null 2>&1 || true
 }
 
 # codex-exec.sh writes the run's status file just after it starts.
@@ -505,6 +510,7 @@ run_review() {
     [[ "$mode" == "resume" ]] && rargs+=(--resume)
     : > "$STDOUT_FILE"
     lever_status "$LEVER_START_DELAY"
+    (sleep "$LEVER_START_DELAY"; lever_card) </dev/null >/dev/null 2>&1 &
     set +e
     CODEX_REVIEW_ID="$THREAD_KEY" CODEX_REVIEW_UNIT="$CONTEXT_HASH" CODEX_REVIEW_ROUND="$ROUND" CODEX_REVIEW_SNAPSHOT="$REVIEW_TREE" \
     "$RUNNER" --prompt-file "$PROMPT_FILE" --timeout "$TIMEOUT" \
@@ -513,6 +519,8 @@ run_review() {
     STATUS=$?
     set -e
     lever_status 0
+    # In the foreground: Lever names the card only to a process still inside the pane.
+    lever_card
     OUTPUT=$(cat "$STDOUT_FILE")
 }
 

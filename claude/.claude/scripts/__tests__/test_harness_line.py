@@ -169,6 +169,39 @@ class HarnessLine(unittest.TestCase):
                        cwd=self.repo, env=self.env, capture_output=True, check=True)
         self.assertEqual(self.checks_line(), "✓ 1 check · now")
 
+    def test_card_carries_the_review_and_the_checks(self):
+        """Lever answers which card it is only inside the pane, and takes at most 40 characters a state."""
+        self.install_verify()
+        self.git("init", "-q")
+        (self.repo / "a").write_text("1")
+        self.git("add", "a")
+        calls = self.temp / "calls"
+        leverctl = self.bin / "leverctl"
+        leverctl.write_text(f"""#!/bin/sh
+case "$2" in
+show) echo '{{"card": "k7f2q"}}' ;;
+*) (IFS='|'; echo "$*") >> "{calls}" ;;
+esac
+""")
+        leverctl.chmod(0o755)
+        self.env["AIDE_TERMINAL_SOCKET"] = str(self.temp / "terminal.sock")
+
+        def sent():
+            calls.unlink(missing_ok=True)
+            self.assertEqual(self.call("card").returncode, 0)
+            deadline = time.time() + 15
+            while time.time() < deadline and (not calls.exists() or calls.read_text().count("\n") < 2):
+                time.sleep(0.1)
+            return calls.read_text().splitlines()
+
+        self.assertEqual(sent(), ["board|status|k7f2q|--key|review|--clear", "board|status|k7f2q|--key|checks|--clear"])
+        self.run_file(key_of(MINE), round=2)
+        verify = [sys.executable, "-I", str(self.home / ".claude/scripts/verify.py"), "run", "--", "true"]
+        subprocess.run(verify, cwd=self.repo, env=self.env, check=True, capture_output=True)
+        self.assertEqual(sent(), [
+            "board|status|k7f2q|--key|review|--text|codex r2 · REVISE|--ttl|21600s|--tone|bad",
+            "board|status|k7f2q|--key|checks|--text|✓ 1 check|--ttl|21600s|--tone|ok"])
+
     def test_open_review_gives_the_last_message_as_plain_text(self):
         events = self.run_file(key_of(MINE))
         said = [{"type": "item.completed", "item": {"type": "agent_message", "text": text}}

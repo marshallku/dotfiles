@@ -5,6 +5,9 @@
         codex r2 · REVISE · 4m   ✓ 3 checks · 2m ago      (nothing when there is nothing to say)
   harness-line.py open review|checks [--session ID] [--dir DIR]
         the review's text, or the failing (else newest) check's log, in this computer's text app
+  harness-line.py card [--session ID] [--dir DIR]
+        the same two states on the Lever board card this pane works on (`leverctl board status`), or
+        taken off it when there is nothing to say; does nothing without leverctl or a linked card
 
 ID defaults to $CLAUDE_CODE_SESSION_ID and DIR to the current folder. The line holds only a verdict,
 a round, counts and ages: a pane's screen can be on a phone. ~/.claude/state is only read; answers
@@ -19,6 +22,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -28,6 +32,8 @@ WINDOW_SECONDS = 6 * 3600
 VERIFY_TIMEOUT = 5
 GIT_TIMEOUT = 2
 OPENER_TIMEOUT = 10
+LEVERCTL_TIMEOUT = 10
+CARD_TIMEOUT = 3
 # codex-exec.sh starts a moment before it writes started_at.
 PID_SLACK_SECONDS = 60
 CACHE_DAYS = 7
@@ -42,7 +48,9 @@ CACHE = Path(os.environ.get("XDG_CACHE_HOME") or HOME / ".cache") / "harness-lin
 
 RUN_NAME = re.compile(r"^(?P<key>.+)-(?P<start>\d{8}T\d{6}Z)-\d+\.status\.json$")
 SESSION_KEY = re.compile(r"^review-[0-9a-f]+-([0-9a-f]{32})(?:-|$)")
+CARD_NAME = re.compile(r"^[a-z0-9]{1,32}$")
 CONTROLS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
+CARD_TONES = {"good": "ok", "bad": "bad", "busy": "busy"}
 COLORS = {"good": "\033[32m", "bad": "\033[31m", "busy": "\033[33m", "plain": "\033[2m"}
 RESET = "\033[0m"
 
@@ -123,8 +131,8 @@ def reviews(session, now):
     return sorted(newest.values(), key=lambda run: run["started"], reverse=True)
 
 
-def review_part(session, now):
-    """(text, tone) of the newest review, or None."""
+def review_state(session, now):
+    """(what the newest review says, when, how many others run, tone), or None."""
     runs = reviews(session, now)
     if not runs:
         return None
@@ -142,8 +150,17 @@ def review_part(session, now):
         else:
             said, tone = "failed" if newest.get("exit") else "ended", "plain"
     others = sum(is_running(run, now) for run in runs[1:])
+    return f"{name} · {said}", since, others, tone
+
+
+def review_part(session, now):
+    """(text, tone) of the newest review, or None."""
+    state = review_state(session, now)
+    if not state:
+        return None
+    said, since, others, tone = state
     more = f" (+{others} running)" if others else ""
-    return f"{name} · {said} · {age(now - since)}{more}", tone
+    return f"{said} · {age(now - since)}{more}", tone
 
 
 def receipts_dir(repo):
@@ -227,6 +244,12 @@ def refresh(directory):
             path.unlink(missing_ok=True)
 
 
+def counted_checks(receipts):
+    failed = sum(r["exit"] != 0 for r in receipts)
+    noun = "check" if len(receipts) == 1 else "checks"
+    return (f"✗ {failed} of {len(receipts)} {noun}", "bad") if failed else (f"✓ {len(receipts)} {noun}", "good")
+
+
 def checks_part(directory, now):
     """(text, tone) of the checks that cover the staged content, or None (also while they are asked)."""
     found = checkout(directory)
@@ -241,16 +264,78 @@ def checks_part(directory, now):
         return None
     if not receipts:
         return None
-    failed = sum(r["exit"] != 0 for r in receipts)
-    noun = "check" if len(receipts) == 1 else "checks"
-    counted = f"✗ {failed} of {len(receipts)} {noun}" if failed else f"✓ {len(receipts)} {noun}"
-    return f"{counted} · {ago(now - max(r['ended'] for r in receipts))}", "bad" if failed else "good"
+    counted, tone = counted_checks(receipts)
+    return f"{counted} · {ago(now - max(r['ended'] for r in receipts))}", tone
 
 
 def line(session, directory, color):
     now = time.time()
     parts = [part for part in (review_part(session, now), checks_part(directory, now)) if part]
     return "   ".join(f"{COLORS[tone]}{text}{RESET}" if color else text for text, tone in parts)
+
+
+def find_leverctl():
+    return shutil.which("leverctl") or shutil.which(str(HOME / ".local/bin/leverctl"))
+
+
+def linked_card(leverctl):
+    """The card this pane works on, or None. Lever answers only a process that runs in the pane."""
+    if not os.environ.get("AIDE_TERMINAL_SOCKET") or (STATE / "lever-card-disabled").exists():
+        return None
+    try:
+        shown = subprocess.run([leverctl, "board", "show", "--json"], stdin=subprocess.DEVNULL, capture_output=True,
+                               text=True, timeout=CARD_TIMEOUT)
+        name = json.loads(shown.stdout)["card"]
+    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
+        return None
+    return name if isinstance(name, str) and CARD_NAME.match(name) else None
+
+
+def card(session, directory):
+    """Finds the pane's card, then leaves the slower rest to a process of its own."""
+    leverctl = find_leverctl()
+    name = linked_card(leverctl) if leverctl else None
+    if name:
+        subprocess.Popen([sys.executable, "-I", os.path.abspath(__file__), "card", "--on", name, "--session", session,
+                          "--dir", directory], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+    return 0
+
+
+def put_on_card(name, session, directory):
+    """Sets or clears both states. One at a time per card, each reading the states once it is its
+    turn, so the last to write has the newest."""
+    leverctl = find_leverctl()
+    if not leverctl:
+        return 0
+    CACHE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (CACHE / f"card-{name}.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        send_states(leverctl, name, session, directory)
+    return 0
+
+
+def send_states(leverctl, name, session, directory):
+    """Lever shows how old each state is, so no age is sent."""
+    review = review_state(session, time.time())
+    found = checkout(directory)
+    receipts = ask_verify(found[0]) if found else []
+    states = {"review": (review[0], review[3]) if review else None}
+    # None is no answer from verify.py, so what the card says of the checks still stands.
+    if receipts is not None:
+        states["checks"] = counted_checks(receipts) if receipts else None
+    for key, state in states.items():
+        command = [leverctl, "board", "status", name, "--key", key]
+        if state:
+            text, tone = state
+            command += ["--text", text, "--ttl", f"{WINDOW_SECONDS}s"]
+            command += ["--tone", CARD_TONES[tone]] if tone in CARD_TONES else []
+        else:
+            command.append("--clear")
+        try:
+            subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=LEVERCTL_TIMEOUT)
+        except (OSError, subprocess.TimeoutExpired):
+            return
 
 
 def inside_state(path):
@@ -314,10 +399,11 @@ def show(path):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="harness-line", description=__doc__.split("\n\n")[0])
-    parser.add_argument("action", choices=("line", "open", "refresh"))
+    parser.add_argument("action", choices=("line", "open", "card", "refresh"))
     parser.add_argument("what", nargs="?", choices=("review", "checks"))
     parser.add_argument("--session", default=os.environ.get("CLAUDE_CODE_SESSION_ID", ""))
     parser.add_argument("--dir", default=".")
+    parser.add_argument("--on", metavar="CARD", help=argparse.SUPPRESS)
     parser.add_argument("--color", action="store_true")
     args = parser.parse_args(argv)
     if (args.action == "open") != bool(args.what):
@@ -325,6 +411,8 @@ def main(argv=None):
     if args.action == "refresh":
         refresh(args.dir)
         return 0
+    if args.action == "card":
+        return put_on_card(args.on, args.session, args.dir) if args.on else card(args.session, args.dir)
     if args.action == "line":
         text = line(args.session, args.dir, args.color)
         if text:

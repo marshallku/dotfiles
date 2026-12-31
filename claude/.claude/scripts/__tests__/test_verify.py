@@ -20,6 +20,7 @@ class Isolated(unittest.TestCase):
         self.root = Path(os.path.realpath(self.temp.name))
         (self.root / "home/.claude/state").mkdir(parents=True)
         self.env = {**os.environ, "HOME": str(self.root / "home"), "GIT_CONFIG_GLOBAL": os.devnull}
+        self.env.pop("AIDE_TERMINAL_SOCKET", None)  # else a run in a Lever pane writes on its real card
 
 
 class ReceiptTests(Isolated):

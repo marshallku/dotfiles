@@ -289,6 +289,14 @@ checks are what `verify.py status` says covers the staged content, blank until i
 since a pane can be on a phone. Reads `~/.claude/state`, keeps answers in `~/.cache/harness-line`. Reviews
 run with `--reviewer claude` write no live file and do not show.
 
+## Card states — harness-line.py card
+
+`codex-review.sh` and `verify.py` also put the session's newest review (`codex r2 · REVISE`) and the
+checks covering the staged content (`✓ 3 checks`) on the Lever board card its pane works on, with
+`leverctl board status` (Lever 1.0.73 or newer), for 6 hours. Lever tells only a process inside the pane
+which card that is, so the card is looked up in the foreground and the rest runs detached. Nothing
+happens outside a Lever pane, without a linked card, or without `leverctl`. Opt-out: `lever-card-disabled`.
+
 ## Lever status item — scripts/lever-status.py
 
 A Lever device plugin cannot read local files or run commands, so the harness pushes instead:
