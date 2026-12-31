@@ -37,7 +37,7 @@ class ProtectReadTests(unittest.TestCase):
     def run_hook(self, tool, tool_input, cwd=None, hooks=None):
         payload = {"session_id": "s", "tool_name": tool, "tool_input": tool_input, "cwd": str(cwd or self.repo)}
         result = subprocess.run(["bash", str((hooks or self.home / ".claude/hooks") / "protect-read.sh")],
-                                input=json.dumps(payload), text=True, capture_output=True, env=self.env)
+                                input=json.dumps(payload), text=True, capture_output=True, env=self.env, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stderr, "")
         out = json.loads(result.stdout or "{}")
@@ -77,6 +77,12 @@ class ProtectReadTests(unittest.TestCase):
                         "cp -t /tmp vault/a/caption.txt", "tar --file=vault/a.tar -x", "ls ~/dev/*/vault"):
             self.assertEqual(self.bash(command), "deny", command)
         self.assertEqual(self.bash("ls proj/vault", cwd=self.home / "dev"), "deny")
+
+    def test_words_with_two_leading_slashes(self):
+        for command in ("jq '.a // empty' x.json", "git worktree list | sed -n 's/^worktree //p'",
+                        "python3 -c 'print(7 //2)'"):
+            self.assertEqual(self.bash(command), "allow", command)
+        self.assertEqual(self.bash(f"cat /{self.repo}/vault/a/caption.txt"), "deny")
 
     def test_recursive_walks_above_the_path_are_denied_unless_they_exclude_it(self):
         for command in ("grep -r SECRET .", "grep -rn SECRET", "rg SECRET", "rg SECRET ~/dev", "find . -name '*.txt'",

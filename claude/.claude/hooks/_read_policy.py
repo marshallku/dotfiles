@@ -45,12 +45,17 @@ PATTERN_OPTS = {"--exclude", "--exclude-dir", "--ignore", "--ignore-dir", "-I", 
 DIR_OPTS = {"-C", "--directory"}
 
 
+def normalize(path):
+    """normpath with a single leading slash: POSIX keeps exactly two, but `//etc` opens `/etc`."""
+    return posixpath.normpath(re.sub(r"^/+", "/", path))
+
+
 class Entry:
     def __init__(self, raw, home):
         path = home + raw[1:] if raw == "~" or raw.startswith("~/") else raw
         if not path.startswith("/"):
             raise ValueError(f"deny-list entry must be absolute or ~/: {raw}")
-        path = posixpath.normpath(path)
+        path = normalize(path)
         parts = path.split("/")
         literal = []
         for part in parts[1:]:
@@ -95,9 +100,10 @@ class Entry:
         while True:
             if any(r.fullmatch(path) for r in self.regexes):
                 return True
-            if path == "/":
+            parent = posixpath.dirname(path)
+            if parent == path:
                 return False
-            path = posixpath.dirname(path)
+            path = parent
 
     def below(self, root):
         """True when a recursive walk from `root` can reach a path this entry covers.
@@ -132,7 +138,7 @@ class Policy:
         raw = [word] if word.startswith("/") else [posixpath.join(b, word) for b in bases]
         out = []
         for path in raw:
-            path = posixpath.normpath(path)
+            path = normalize(path)
             out.append(path)
             real = os.path.realpath(path)
             if real != path:
@@ -346,7 +352,7 @@ SHELL_WORDS = SHELLS | {"eval", "source", "."}
 
 
 def _may_run_a_shell(command):
-    """Any word anywhere that names a shell (`bash <<EOF`, `cat <<EOF | sh`, `>/dev/null bash`,
+    r"""Any word anywhere that names a shell (`bash <<EOF`, `cat <<EOF | sh`, `>/dev/null bash`,
     `exec sh`), raw or with every `\`+newline dropped (`b\` / `ash`), bodies included.
     Deliberately loose: a false hit only keeps the old, stricter judgment."""
     for text in (command, command.replace("\\\n", "")):
