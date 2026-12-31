@@ -7,13 +7,14 @@ import unittest
 
 HELPER = Path(__file__).resolve().parents[2] / "hooks/_commit_targets.py"
 S = "save" + ".sh"
-CW = "/home/u/dev/aide"
+# Not under /home: macOS automounts it, and every lookup there takes seconds.
+CW = "/nowhere/u/dev/aide"
 CASES = [
     (f'grep -n "push" ~/{S} | head', "none"),
-    (f'sed -n 1,40p /home/u/{S}', "none"),
+    (f'sed -n 1,40p /nowhere/u/{S}', "none"),
     (f'cd ~/docs && git add x.md && ~/{S} "docs: add `x` (y)" 2>&1 | tail -3', "FALLBACK"),
-    (f'cd "$HOME/bots/Marshall Ku" && ~/{S} "chore: x"', "/home/u/bots/Marshall Ku"),
-    (f'cd ~/bots && cd "Marshall Ku" && ~/{S} "x"', "/home/u/bots/Marshall Ku"),
+    (f'cd "$HOME/bots/Marshall Ku" && ~/{S} "chore: x"', "/nowhere/u/bots/Marshall Ku"),
+    (f'cd ~/bots && cd "Marshall Ku" && ~/{S} "x"', "/nowhere/u/bots/Marshall Ku"),
     (f'(cd ~/docs && true); ~/{S} x', "FALLBACK"),
     (f'cd ~/docs && false || ~/{S} x', "FALLBACK"),
     (f'printf "%s" "$(cd ~/docs && ~/{S} x)"', "FALLBACK"),
@@ -24,18 +25,18 @@ CASES = [
     (f'"${{HOME}}/{S}" "Fix bug"', CW),
     (f"bash -c '~/{S} \"x\"'", "FALLBACK"),
     (f'cd ~/docs & wait && ~/{S} x', "FALLBACK"),
-    (f'cd ~/docs; ~/{S} x', f"{CW}|/home/u/docs"),
+    (f'cd ~/docs; ~/{S} x', f"{CW}|/nowhere/u/docs"),
     ('git log | grep ' + 'commit', "none"),
-    ('git -C ~/docs ' + 'commit -m x', "/home/u/docs"),
+    ('git -C ~/docs ' + 'commit -m x', "/nowhere/u/docs"),
     ('git ' + 'commit-tree abc', "none"),
-    (f'cd ~/docs && git status\n~/{S} "x"', f"{CW}|/home/u/docs"),
+    (f'cd ~/docs && git status\n~/{S} "x"', f"{CW}|/nowhere/u/docs"),
     (f'cd $D && ~/{S} x', "FALLBACK"),
     (f'python3 - <<EOF\n{S}\nEOF', "FALLBACK"),
     (f'bash ~/{S} "msg"', "FALLBACK"),
     (f"~/{S} 'fix: use $(x) safely'", CW),
-    (f'cd ~/docs && ~/{S} "a" && cd ~/dotfiles && ~/{S} "b"', "/home/u/docs|/home/u/dotfiles"),
+    (f'cd ~/docs && ~/{S} "a" && cd ~/dotfiles && ~/{S} "b"', "/nowhere/u/docs|/nowhere/u/dotfiles"),
     (f'cd ~/docs | ~/{S} x', CW),
-    (f'cd ~/docs && echo hi; ~/{S} x', f"{CW}|/home/u/docs"),
+    (f'cd ~/docs && echo hi; ~/{S} x', f"{CW}|/nowhere/u/docs"),
     (f"S=/tmp/x; cat > $S/b.md <<'EOF'\nrun ~/{S} later\nEOF", "none"),
     (f"cat > b.md <<\"EOF\"\n~/{S} x\nEOF\necho done", "none"),
     (f"cat <<'EOF' | bash\n~/{S} x\nEOF", "FALLBACK"),
@@ -69,7 +70,7 @@ CASES = [
     ("sed -e'1e git " + "commit -m x' README.md", "FALLBACK"),
     (f"sed -n -e p -e'1e ~/{S}' README.md", "FALLBACK"),
     # A commit message with parentheses, `||` and a cd example is still one quoted word.
-    (f'cd ~/dotfiles && ~/{S} "fix: x (y)\n\ncd ~/docs && ~/{S} || & was judged" 2>&1 | tail -2', "/home/u/dotfiles"),
+    (f'cd ~/dotfiles && ~/{S} "fix: x (y)\n\ncd ~/docs && ~/{S} || & was judged" 2>&1 | tail -2', "/nowhere/u/dotfiles"),
     (f'~/{S} x; (cd ~/docs)', "FALLBACK"),
     # Round 4: the script is the last word when sed reads stdin.
     (f"cat README.md | sed -n '1e ~/{S}'", "FALLBACK"),
@@ -89,7 +90,7 @@ CASES = [
     ("printf \"import os; os.system('git " + "commit -m x')\" | python3 -", "FALLBACK"),
     # A line continuation joins the words, as the shell does.
     ("git \\\n  " + "commit -m x", CW),
-    (f"cd ~/docs && \\\n  ~/{S} x", "/home/u/docs"),
+    (f"cd ~/docs && \\\n  ~/{S} x", "/nowhere/u/docs"),
     # ssh options run locally, and a pipe reaches the remote shell.
     ("ssh -o 'ProxyCommand=git " + "commit -m x' host true", "FALLBACK"),
     ("echo \"git " + "commit -m x\" | ssh host sh", "FALLBACK"),
@@ -101,8 +102,8 @@ CASES = [
 ]
 
 KIND_CASES = [
-    ('git -C ~/docs ' + 'commit -m x', ["git /home/u/docs"]),
-    (f'cd ~/docs && ~/{S} "x"', ["save /home/u/docs"]),
+    ('git -C ~/docs ' + 'commit -m x', ["git /nowhere/u/docs"]),
+    (f'cd ~/docs && ~/{S} "x"', ["save /nowhere/u/docs"]),
     (f"bash ~/{S} x", ["fallback " + CW]),
     ('grep -n "git ' + 'commit" README.md', ["none"]),
 ]
@@ -110,7 +111,7 @@ KIND_CASES = [
 
 class CommitTargetsTests(unittest.TestCase):
     def test_table(self):
-        env = {"HOME": "/home/u", "PATH": os.environ["PATH"]}
+        env = {"HOME": "/nowhere/u", "PATH": os.environ["PATH"]}
         for cmd, want in CASES:
             with self.subTest(cmd=cmd):
                 out = subprocess.run(["python3", str(HELPER), CW], input=cmd, text=True, capture_output=True,
@@ -125,7 +126,7 @@ class CommitTargetsTests(unittest.TestCase):
                     self.assertEqual(sorted(dirs), sorted(want.split("|")))
 
     def test_kinds(self):
-        env = {"HOME": "/home/u", "PATH": os.environ["PATH"]}
+        env = {"HOME": "/nowhere/u", "PATH": os.environ["PATH"]}
         for cmd, want in KIND_CASES:
             with self.subTest(cmd=cmd):
                 out = subprocess.run(["python3", str(HELPER), "--kinds", CW], input=cmd, text=True,

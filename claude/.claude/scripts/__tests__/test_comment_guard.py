@@ -15,13 +15,13 @@ SCRIPT = CLAUDE / "scripts/comment_guard.py"
 UV = shutil.which("uv")
 
 
-def real_uv_cache():
+def real_uv_dir(kind):
     if not UV:
         return ""
-    return subprocess.run([UV, "cache", "dir"], capture_output=True, text=True).stdout.strip()
+    return subprocess.run([UV, kind, "dir"], capture_output=True, text=True).stdout.strip()
 
 
-UV_CACHE = real_uv_cache()
+UV_DIRS = {"UV_CACHE_DIR": real_uv_dir("cache"), "UV_PYTHON_INSTALL_DIR": real_uv_dir("python")}
 
 
 @unittest.skipUnless(UV, "uv is required to resolve tree-sitter")
@@ -34,7 +34,7 @@ class CommentGuardTests(unittest.TestCase):
         (self.home / ".claude/state").mkdir(parents=True)
         (self.home / ".claude/hooks").symlink_to(CLAUDE / "hooks")
         (self.home / ".claude/scripts").symlink_to(CLAUDE / "scripts")
-        self.env = {**os.environ, "HOME": str(self.home), "UV_CACHE_DIR": UV_CACHE}
+        self.env = {**os.environ, "HOME": str(self.home), **UV_DIRS}
         self.repo = self.root / "repo"
         self.repo.mkdir()
         (self.repo / "a.go").write_text("package p\n\n// Old explains nothing new.\nfunc Old() {}\n")

@@ -181,7 +181,7 @@
           },
           {
             "type": "command",
-            "command": "bash $HOME/dev/copad/scripts/hooks/claude-agent-status.sh working",
+            "command": "[ \"$(uname)\" = Darwin ] || bash $HOME/dev/copad/scripts/hooks/claude-agent-status.sh working",
             "timeout": 5
           }
         ]
@@ -207,7 +207,7 @@
           },
           {
             "type": "command",
-            "command": "bash $HOME/dev/copad/scripts/hooks/claude-agent-status.sh stopped",
+            "command": "[ \"$(uname)\" = Darwin ] || bash $HOME/dev/copad/scripts/hooks/claude-agent-status.sh stopped",
             "timeout": 5
           }
         ]
@@ -223,7 +223,7 @@
           },
           {
             "type": "command",
-            "command": "bash $HOME/dev/copad/scripts/hooks/claude-agent-status.sh notification",
+            "command": "[ \"$(uname)\" = Darwin ] || bash $HOME/dev/copad/scripts/hooks/claude-agent-status.sh notification",
             "timeout": 5
           }
         ]

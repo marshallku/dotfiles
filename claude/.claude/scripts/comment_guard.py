@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.9"
+# requires-python = ">=3.11"
 # dependencies = ["tree-sitter-language-pack==1.25.2"]
 # ///
 """Find low-value comments added to Rust, TypeScript/JavaScript, Go, Bash and Python sources.

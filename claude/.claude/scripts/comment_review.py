@@ -1,5 +1,5 @@
 # /// script
-# requires-python = ">=3.9"
+# requires-python = ">=3.11"
 # dependencies = ["tree-sitter-language-pack==1.25.2"]
 # ///
 """Review the comments a diff adds: rule hits from comment_guard, plus comments that Haiku and
