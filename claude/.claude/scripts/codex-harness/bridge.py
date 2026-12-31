@@ -12,7 +12,7 @@ SUPPORTED = {
     "careful-with-judge.sh", "pre-commit-gate.sh", "commit-policy-gate.sh", "block-raw-git.sh",
     "protect-secrets.sh", "freeze.sh", "session-start.sh",
     "surface-open-loops.sh", "pre-compact.sh", "contract-inject.sh", "skill-route.sh",
-    "verification-gate.sh", "auto-handoff.sh", "track-edit.sh",
+    "verification-gate.sh", "track-edit.sh",
     "post-typecheck.sh", "env-guard.sh",
 }
 # Hooks that read executed Bash commands from a Claude transcript get Codex's command ledger.

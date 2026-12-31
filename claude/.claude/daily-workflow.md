@@ -10,7 +10,7 @@
 
 - 오래된 state 파일 정리, 로그·원장 로테이션
 - compaction 직후라면 `pre-compact.sh`가 남긴 스냅샷 재주입
-- 이전 세션 handoff는 더 이상 주입하지 않는다 (Claude Code 기본 gitStatus와 중복). 이어서 할 맥락이 필요하면 직접 `~/.claude/handoffs/latest.md`를 읽게 한다
+- Claude Code가 기본으로 넣는 gitStatus는 중복해서 넣지 않는다
 
 수동으로 더 상세한 맥락이 필요하면:
 
@@ -136,27 +136,17 @@ freeze ~/dev/my-project
 claude -p "TODO.md에 있는 작업들을 순서대로 구현해줘" \
   --max-turns 50 \
   --permission-mode acceptEdits
-# 다음 날 아침 — 필요하면 ~/.claude/handoffs/latest.md를 읽어 이어가게 한다
+# 다음 날 아침 — `claude --resume`이나 `cctx.py sessions`로 이어간다
 ```
 
 ---
 
 ## 세션 종료
 
-### 자동 (기본)
+따로 저장할 것은 없다. 이어서 하려면 `claude --resume`, 어느 세션이었는지 찾으려면
+`python3 ~/.claude/scripts/cctx.py find <text>`.
 
-세션을 끝내면 **Stop hook**이 자동으로:
-- 현재 branch, 최근 커밋 5개, staged/unstaged 변경 사항 캡처
-- `~/.claude/handoffs/latest.md`에 저장 (`/catchup`이 읽음, 자동 주입은 안 함)
-
-### 수동 (상세 핸드오프가 필요할 때)
-
-자동 핸드오프보다 풍부한 맥락이 필요하면 Claude에게 직접 요청 — `~/.claude/handoffs/latest.md`에 narrative 핸드오프를 쓰게 한다:
-- 완료/미완료 항목
-- 다음 단계
-- 주의사항
-- 관련 파일 목록
-
+인수인계 문서가 필요하면 Claude에게 완료/미완료, 다음 단계, 주의사항, 관련 파일을 정리해 달라고 한다.
 장기 작업이나 다른 사람에게 인수인계할 때 유용.
 
 ---
@@ -213,7 +203,6 @@ claude -p "이 프로젝트의 테스트 커버리지를 80%로 올려줘" \
 | freeze | PreToolUse (Edit/Write) | 편집 범위 제한 |
 | track-edit | PostToolUse (Edit/Write) | 세션별 편집 파일 추적 + reviewed marker 무효화 |
 | post-typecheck | PostToolUse (Edit/Write) | 자동 타입 체크 |
-| auto-handoff | Stop | 세션 상태 저장 |
 
 ### Skills (수동 호출)
 
@@ -227,7 +216,7 @@ claude -p "이 프로젝트의 테스트 커버리지를 80%로 올려줘" \
 | catchup | `/catchup` | 대화 기록 → ~/docs 정리 |
 | tabd | `/tabd` | 헤드리스 브라우저 자동화 |
 
-> `/ship`·`/review`·`/verify`·`/handoff`는 2026-06-01 제거 (자동화가 흡수). 커밋=`~/save.sh`+pre-commit-gate, 셀프리뷰=`/cross-review`, 시각검증=게이트 e2e 단계(tabd), 핸드오프=`auto-handoff.sh` Stop hook.
+> `/ship`·`/review`·`/verify`·`/handoff`는 2026-06-01 제거 (자동화가 흡수). 커밋=`~/save.sh`+pre-commit-gate, 셀프리뷰=`/cross-review`, 시각검증=게이트 e2e 단계(tabd).
 
 ### Agents (2개, @로 호출)
 

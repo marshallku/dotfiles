@@ -24,7 +24,6 @@ echo "catchup range: $SINCE → $TODAY (SINCE 포함, 오버랩 의도)"
 **Claude Code**
 - `~/.claude/projects/<proj-hash>/*.jsonl` — 세션 전문 (canonical). 프로젝트별 hash는 cwd 경로에 대응.
 - `~/.claude/projects/<proj-hash>/memory/MEMORY.md` + 관련 md — 자동 memory (user/feedback/project/reference). 해당 프로젝트 맥락 이해에 유용.
-- `~/.claude/handoffs/latest.md` — 가장 최근 세션 핸드오프 요약.
 
 **Codex**
 - `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` — 세션 rollout (**codex 0.118+ 현재 canonical**).

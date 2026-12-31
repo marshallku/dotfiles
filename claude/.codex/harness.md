@@ -2,7 +2,7 @@
 
 The source of truth stays in `~/dotfiles/claude/.claude/`. Skills under
 `~/.agents/skills/` link to those sources; scripts, profile, SSoT (`~/docs`),
-review snapshots, open loops, and handoffs use the same existing paths.
+review snapshots and open loops use the same existing paths.
 Do not copy skills to make Codex-specific versions.
 
 `~/.codex/AGENTS.md` already carries the coding profile's rules. Read
@@ -52,7 +52,7 @@ children retain their existing safety checks but suppress workflow hooks.
 Neither reviewer starts another review/plan cycle.
 Write-delegated Codex children implement and test only; their parent owns the
 final cross-review after they return. Child hooks retain file/command protection,
-edit tracking and type checks, but skip session handoff and review lifecycle gates.
+edit tracking and type checks, but skip review lifecycle gates.
 
 ## Skill/tool compatibility
 
@@ -82,7 +82,7 @@ edit tracking and type checks, but skip session handoff and review lifecycle gat
 runs supported hooks in order. Disabled Claude hooks stay disabled. Policies
 are implemented only in the original scripts, not duplicated in the adapter.
 
-- SessionStart, prompt reminders, compaction preservation, review gates, handoff,
+- SessionStart, prompt reminders, compaction preservation, review gates,
   edit tracking, type checks, secret protection and freeze reuse the original hooks.
 - Codex patches expand into per-file events, including deletes and both move paths.
 - Bash commands feed a small per-session command ledger for the shared verification
@@ -93,8 +93,6 @@ are implemented only in the original scripts, not duplicated in the adapter.
   patch events. Full-tree review still detects their repository content changes.
 - Claude `Notification`, statusline, copad status hooks and the harness tripwire
   are not ported. Codex keeps its existing `notify-codex.sh` configuration.
-- Handoffs currently share `~/.claude/handoffs/latest.md`, including its existing
-  last-writer-wins behavior across concurrent sessions/repos.
 
 Install with `bash ~/dotfiles/install-codex.sh`, restart Codex, then inspect and
 trust the six event hooks in `/hooks`. Until trust is granted, these automatic

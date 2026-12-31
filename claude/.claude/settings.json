@@ -192,11 +192,6 @@
           },
           {
             "type": "command",
-            "command": "bash $HOME/.claude/hooks/auto-handoff.sh",
-            "timeout": 15
-          },
-          {
-            "type": "command",
             "command": "bash $HOME/.claude/hooks/session-size.sh",
             "timeout": 10
           },

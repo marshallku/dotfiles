@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # @hook-event: SessionStart
 # SessionStart hook: state GC, ledger/log rotation, and post-compaction re-injection.
-# The previous-session handoff is not injected: it repeats Claude Code's own gitStatus
-# (auto-handoff.sh writes it for /catchup).
 
 set -euo pipefail
 

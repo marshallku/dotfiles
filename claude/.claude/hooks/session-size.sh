@@ -3,7 +3,6 @@
 # Stop hook — after a work unit is committed (~/save.sh succeeded) in a session whose context has
 # grown past SESSION_SIZE_NUDGE_TOKENS (default 300k), tell the user once that the next unit is
 # cheaper in a fresh session. A note to the user (systemMessage), never a block.
-# auto-handoff.sh already writes the handoff, so picking up again is cheap.
 # Opt-out: ~/.claude/state/session-size-disabled
 
 set -uo pipefail
@@ -59,5 +58,5 @@ printf '%s\n' "$SESSION" >> "$NUDGED"
 log "NUDGE: context ${CONTEXT} > ${THRESHOLD} after ${SAVED} save.sh run(s)"
 hook_event session-size nudge context="$CONTEXT" saves="$SAVED"
 K=$(( CONTEXT / 1000 ))
-MESSAGE="💡 This session now re-reads ~${K}k tokens per turn, and a commit has landed in it. If the current work unit is done, start the next one in a fresh session: it is cheaper and the handoff is in ~/.claude/handoffs/. (once per session · mute: touch ~/.claude/state/session-size-disabled)"
+MESSAGE="💡 This session now re-reads ~${K}k tokens per turn, and a commit has landed in it. If the current work unit is done, start the next one in a fresh session: it is cheaper. (once per session · mute: touch ~/.claude/state/session-size-disabled)"
 jq -n --arg msg "$MESSAGE" '{systemMessage: $msg}'

@@ -1,5 +1,4 @@
-"""Hook registration contract, the transcript-based plan gate, handoff dedupe and the
-settings trip wire.
+"""Hook registration contract, what compaction restores and the settings trip wire.
 
 See scripts/hook-contract.py for why the event contract exists (track-bash-edit post sat
 under UserPromptSubmit on the work Mac for a week).
@@ -97,21 +96,6 @@ class HookRunTests(unittest.TestCase):
         self.assertIn(long, context, "a long instruction fits, so none of it may be cut")
         self.assertIn("Standing work-unit gate", context)
         self.assertLess(len(context), 10_000, "Claude Code replaces a longer context with a preview")
-
-    def test_auto_handoff_skips_unchanged_content(self):
-        repo = self.root / "repo"
-        repo.mkdir()
-        subprocess.run(["git", "init", "-q", str(repo)], check=True)
-        self.run_hook("auto-handoff.sh", {"cwd": str(repo)})
-        latest = self.home / ".claude/handoffs/latest.md"
-        first = latest.stat().st_mtime_ns
-        os.utime(latest, ns=(first - 10**9, first - 10**9))
-        self.run_hook("auto-handoff.sh", {"cwd": str(repo)})
-        self.assertEqual(latest.stat().st_mtime_ns, first - 10**9, "unchanged handoff was rewritten")
-        (repo / "f.txt").write_text("x")
-        subprocess.run(["git", "-C", str(repo), "add", "f.txt"], check=True)
-        self.run_hook("auto-handoff.sh", {"cwd": str(repo)})
-        self.assertIn("f.txt", latest.read_text())
 
 
 class SettingsTripwireTests(unittest.TestCase):

@@ -91,13 +91,9 @@ class BridgeTests(unittest.TestCase):
         self.git("add", "code.py")  # the commit gate judges the staged index only
         commit = self.hook("PreToolUse", tool_name="Bash", tool_input={"command": "~/save.sh 'Fix test'"})
         self.assertEqual(commit["hookSpecificOutput"]["permissionDecision"], "deny")
-        handoff = self.home / ".claude/handoffs/latest.md"
-        handoff.parent.mkdir(parents=True, exist_ok=True)
-        handoff.write_text("parent handoff")
         self.env["HARNESS_READ_ONLY_CHILD"] = "1"
         self.assertEqual(self.hook("Stop", stop_hook_active=False), {})
         self.assertEqual(self.hook("SessionStart", source="startup"), {})
-        self.assertEqual(handoff.read_text(), "parent handoff")
         for command in ("rm -rf /", "printenv"):
             result = self.hook("PreToolUse", tool_name="Bash", tool_input={"command": command})
             self.assertEqual(result["hookSpecificOutput"]["permissionDecision"], "deny", command)
@@ -125,7 +121,6 @@ class BridgeTests(unittest.TestCase):
         self.assertIn("edited.py", (self.home / ".claude/state/dirty-test-session.log").read_text())
         result = self.patch("*** Begin Patch\n*** Add File: .env\n+x\n*** End Patch")
         self.assertEqual(result["hookSpecificOutput"]["permissionDecision"], "deny")
-        self.assertFalse((self.home / ".claude/handoffs/latest.md").exists())
         # A raw push only publishes commits that already passed save.sh, so it is allowed.
         self.git("add", "code.py")  # the commit gate judges the staged index only
         for command in ("git commit -m test", "~/save.sh 'Fix test'"):

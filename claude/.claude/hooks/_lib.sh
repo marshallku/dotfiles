@@ -76,27 +76,6 @@ portable_fmtdate() {
     date -d "@$epoch" +"$fmt" 2>/dev/null || date -r "$epoch" +"$fmt" 2>/dev/null || echo ""
 }
 
-# Per-repository handoff file, so a session is handed only its own repository's state.
-# latest.md holds hand-written handoffs and sessions outside any repository.
-handoff_repo_path() {
-    local repo
-    repo=$(git -C "$1" rev-parse --show-toplevel 2>/dev/null) || return 1
-    printf '%s/.claude/handoffs/repo-%s.md\n' "$HOME" "$(repo_hash "$repo")"
-}
-
-# handoff_publish <written-temp-file> <cwd>
-# Installs the writer's own content as its repo handoff and as latest.md, each by atomic
-# rename; never copy from the shared latest.md, which another repo's session may have written.
-# Best-effort; always returns 0.
-handoff_publish() {
-    local tmp="$1" repo_file
-    if repo_file=$(handoff_repo_path "$2"); then
-        cp "$tmp" "$repo_file.$$" 2>/dev/null && mv -f "$repo_file.$$" "$repo_file" 2>/dev/null
-    fi
-    mv -f "$tmp" "$HOME/.claude/handoffs/latest.md" 2>/dev/null || rm -f "$tmp" 2>/dev/null
-    return 0
-}
-
 . "$(dirname "${BASH_SOURCE[0]}")/_review-state.sh"
 
 # Path to notify-codex.sh. Anchored to the deployed ~/.claude/hooks location

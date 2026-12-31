@@ -3,7 +3,7 @@
 # PreCompact hook: snapshot the owner's own messages, the git state and a standing-gate reminder to
 # a session-scoped file
 # that session-start.sh re-injects on SessionStart(source=compact), because contract-inject.sh
-# injects the loop contract only on the starting prompt. Also refreshes handoffs/latest.md.
+# injects the loop contract only on the starting prompt.
 #
 # Non-blocking: always emits {} and exits 0; every git call is guarded.
 
@@ -16,8 +16,7 @@ SESSION=$(echo "$INPUT" | jq -r '.session_id // "unknown"' 2>/dev/null || echo "
 CWD=$(echo "$INPUT" | jq -r '.cwd // empty' 2>/dev/null || echo "")
 
 STATE_DIR="$HOME/.claude/state"
-HANDOFF_DIR="$HOME/.claude/handoffs"
-mkdir -p "$STATE_DIR" "$HANDOFF_DIR" 2>/dev/null || true
+mkdir -p "$STATE_DIR" 2>/dev/null || true
 
 TS=$(date +"%Y-%m-%d %H:%M")
 
@@ -46,16 +45,6 @@ ${DIFF_STAT:-No unstaged changes}
 \`\`\`
 ${STAGED_STAT:-No staged changes}
 \`\`\`"
-
-    # Also refresh the handoff so the next non-compact session sees current state.
-    HANDOFF_TMP=$(mktemp "$HANDOFF_DIR/.handoff.XXXXXX" 2>/dev/null) || HANDOFF_TMP=""
-    [ -n "$HANDOFF_TMP" ] && cat > "$HANDOFF_TMP" 2>/dev/null << EOF || true
-# Session Handoff (pre-compaction snapshot)
-
-- **Time:** $TS
-$GIT_BLOCK
-EOF
-    [ -n "$HANDOFF_TMP" ] && handoff_publish "$HANDOFF_TMP" "$CWD"
 fi
 
 # Claude Code hands the model only a 2,000-character preview of a hook context over 10,000

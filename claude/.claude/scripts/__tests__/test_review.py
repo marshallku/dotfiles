@@ -459,12 +459,6 @@ print(json.dumps({"type":"result", "subtype":"success", "session_id":session,
         self.git("add", "bash_edit.py")
         self.assertTrue(self.denied(self.gate()))
 
-    def test_session_start_does_not_inject_the_handoff(self):
-        self.hook("auto-handoff.sh")
-        self.assertTrue((self.home / ".claude/handoffs/latest.md").exists())
-        self.assertEqual(self.hook("session-start.sh", source="startup"), {})
-        self.assertEqual(self.hook("session-start.sh", source="resume"), {})
-
     def test_portable_timeout_kills_a_command_that_ignores_term(self):
         self.env["PORTABLE_TIMEOUT_KILL_AFTER"] = "1"
         start = time.monotonic()
