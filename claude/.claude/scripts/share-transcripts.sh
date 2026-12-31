@@ -25,7 +25,8 @@ copy() {
     [ -n "$list" ] || { echo "no typed sessions in the last 2 days"; return 0; }
     count=$(printf '%s\n' "$list" | wc -l | tr -d ' ')
     # --no-implied-dirs: the remote's own ~/.claude keeps its mode and times.
-    if ! printf '%s\n' "$list" | rsync -tz --chmod=F600 --no-implied-dirs --files-from=- \
+    # Fgo-rwx: Apple's rsync rejects F600 and ignores go=.
+    if ! printf '%s\n' "$list" | rsync -tz --chmod=Fgo-rwx --no-implied-dirs --files-from=- \
         -e "${SHARE_TRANSCRIPTS_SSH:-ssh -o BatchMode=yes -o ConnectTimeout=20}" "$HOME/" "$host:"; then
         hook_event "$UNIT" error reason=rsync
         echo "[$UNIT] copy to $host failed" >&2

@@ -79,8 +79,9 @@ class ShareTranscriptsTests(Case):
                                     "message": {"role": "user", "content": "fix the login"}}) + "\n")
         return path
 
-    def test_only_typed_sessions_arrive_and_the_remote_folder_keeps_its_mode(self):
+    def test_only_typed_sessions_arrive_private_and_the_remote_folder_keeps_its_mode(self):
         typed = self.session("typed", "cli")
+        typed.chmod(0o644)
         self.session("automated", "sdk-cli")
         remote = self.root / "remote"
         (remote / ".claude").mkdir(parents=True)
@@ -92,6 +93,7 @@ class ShareTranscriptsTests(Case):
         arrived = [p.relative_to(remote) for p in remote.rglob("*.jsonl")]
         self.assertEqual(arrived, [typed.relative_to(self.home)])
         self.assertEqual((remote / arrived[0]).read_text(), typed.read_text())
+        self.assertEqual((remote / arrived[0]).stat().st_mode & 0o777, 0o600)
         self.assertEqual((remote / ".claude").stat().st_mode & 0o777, 0o700)
 
 
