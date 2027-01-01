@@ -136,7 +136,7 @@ freeze ~/dev/my-project
 claude -p "TODO.md에 있는 작업들을 순서대로 구현해줘" \
   --max-turns 50 \
   --permission-mode acceptEdits
-# 다음 날 아침 — `claude --resume`이나 `cctx.py sessions`로 이어간다
+# 다음 날 아침 — `claude --resume`이나 `leverctl transcript list`로 이어간다
 ```
 
 ---
@@ -144,7 +144,7 @@ claude -p "TODO.md에 있는 작업들을 순서대로 구현해줘" \
 ## 세션 종료
 
 따로 저장할 것은 없다. 이어서 하려면 `claude --resume`, 어느 세션이었는지 찾으려면
-`python3 ~/.claude/scripts/cctx.py find <text>`.
+`leverctl transcript find <text>`.
 
 인수인계 문서가 필요하면 Claude에게 완료/미완료, 다음 단계, 주의사항, 관련 파일을 정리해 달라고 한다.
 장기 작업이나 다른 사람에게 인수인계할 때 유용.

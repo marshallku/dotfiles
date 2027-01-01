@@ -6,8 +6,8 @@
 #   share-transcripts.sh --install HOST   systemd user timer at 23:50 and 01:50
 #   share-transcripts.sh --remove         remove the timer
 #
-# Only sessions a person typed in (cctx.py's test) from the last 2 days, to the same paths under the
-# remote home. Folder names carry this machine's home path, so they never meet the remote's own.
+# The copy is `leverctl transcript share` (Lever newer than 1.0.75): only sessions a person typed in,
+# from the last 2 days, to the same paths under the remote home.
 
 set -euo pipefail
 
@@ -15,25 +15,32 @@ set -euo pipefail
 
 UNIT=share-transcripts
 UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
-CCTX="$(cd "$(dirname "$0")" && pwd)/cctx.py"
 
 usage() { echo "usage: $0 HOST | --install HOST | --remove" >&2; exit 2; }
 
 copy() {
-    local host="$1" list count
-    list=$(python3 -I "$CCTX" sessions --since 2 --limit 1000 --json | jq -r --arg home "$HOME/" '.[].path | ltrimstr($home)')
-    [ -n "$list" ] || { echo "no typed sessions in the last 2 days"; return 0; }
-    count=$(printf '%s\n' "$list" | wc -l | tr -d ' ')
-    # --no-implied-dirs: the remote's own ~/.claude keeps its mode and times.
-    # Fgo-rwx: Apple's rsync rejects F600 and ignores go=.
-    if ! printf '%s\n' "$list" | rsync -tz --chmod=Fgo-rwx --no-implied-dirs --files-from=- \
-        -e "${SHARE_TRANSCRIPTS_SSH:-ssh -o BatchMode=yes -o ConnectTimeout=20}" "$HOME/" "$host:"; then
-        hook_event "$UNIT" error reason=rsync
-        echo "[$UNIT] copy to $host failed" >&2
-        return 1
+    local host="$1" leverctl said status=0 reason
+    if leverctl=$(find_leverctl); then
+        said=$("$leverctl" transcript share "$host" 2>&1) || status=$?
+    else
+        status=127
     fi
-    hook_event "$UNIT" copied sessions="$count"
-    echo "copied $count sessions to $host"
+    case "$status" in
+        0)
+            hook_event "$UNIT" copied sessions="$(printf '%s\n' "$said" | sed -n 's/^\([0-9][0-9]*\) sessions are on .*/\1/p')"
+            printf '%s\n' "$said"
+            return 0 ;;
+        127) reason=no_leverctl said="leverctl not found: install Lever" ;;
+        *)
+            reason=share
+            # An older leverctl answers with its whole usage.
+            if [[ "$said" == *'unknown command "transcript"'* ]]; then
+                reason=leverctl_too_old said="$leverctl has no transcript command: update Lever (newer than 1.0.75)"
+            fi ;;
+    esac
+    hook_event "$UNIT" error reason="$reason"
+    printf '[%s] nothing was copied to %s: %s\n' "$UNIT" "$host" "$said" >&2
+    return 1
 }
 
 install_timer() {

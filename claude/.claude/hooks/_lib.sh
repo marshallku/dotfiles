@@ -21,6 +21,12 @@ repo_hash() {
     printf '%s' "$1" | portable_md5 | head -c 12
 }
 
+# Lever's leverctl, or nothing and 1: hooks, launchd and systemd may run without ~/.local/bin on PATH.
+find_leverctl() {
+    command -v leverctl 2>/dev/null && return 0
+    [ -x "$HOME/.local/bin/leverctl" ] && printf '%s\n' "$HOME/.local/bin/leverctl"
+}
+
 # portable_timeout <secs> <cmd...>: timeout, else gtimeout, else perl. Exit 124 on timeout,
 # 127 when no implementation exists (so callers can tell "missing binary" from "failed").
 # A command that survives SIGTERM is SIGKILLed PORTABLE_TIMEOUT_KILL_AFTER (15) seconds later.

@@ -112,15 +112,17 @@ one final line, exit `0` reached · `1` failed · `124` timeout (`--timeout`, de
 ### Past sessions
 
 To find which session did something, or what the owner typed there, use
-`python3 ~/.claude/scripts/cctx.py find <text>` / `sessions` / `prompts <id>` (Claude Code and
-Codex, typed prompts only, with the resume command) instead of writing a transcript parser.
+`leverctl transcript find <text>` / `list` / `prompts <id>` (Claude Code and Codex, typed prompts
+only, with the resume command) instead of writing a transcript parser. `unknown command
+"transcript"` means this machine's Lever is too old (newer than 1.0.75 is needed), not that nothing was found.
 
 ### Knowledge vault
 
 The owner's notes live in Lever; `leverctl` reads and writes them from any machine that has it.
 Where it is missing, skip this section. `~/docs` is a read-only mirror.
 
-- **Look up the work, not only unknown names.** SessionStart lists the notes about this repository.
+- **Look up the work, not only unknown names.** The session starts with a list of the notes about this repository
+  (none listed: `leverctl repo-notes`).
   Before non-trivial work, `leverctl get` the ones that bear on it: current state, earlier decisions,
   known traps, what the last sessions did. When a message leans on something this session does not
   explain (an earlier decision, a person, an incident, "that thing"), run `leverctl search "<words>"`

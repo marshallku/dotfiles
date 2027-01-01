@@ -8,6 +8,8 @@
   harness-line.py card [--session ID] [--dir DIR]
         the same two states on the Lever board card this pane works on (`leverctl board status`), or
         taken off it when there is nothing to say; does nothing without leverctl or a linked card
+        with --evidence NAME --result pass|fail --at TREE, also records that check on the card for
+        good (`leverctl board evidence`), over the last result of the same name
 
 ID defaults to $CLAUDE_CODE_SESSION_ID and DIR to the current folder. The line holds only a verdict,
 a round, counts and ages: a pane's screen can be on a phone. ~/.claude/state is only read; answers
@@ -34,6 +36,7 @@ GIT_TIMEOUT = 2
 OPENER_TIMEOUT = 10
 LEVERCTL_TIMEOUT = 10
 CARD_TIMEOUT = 3
+EVIDENCE_TIMEOUT = 3
 # codex-exec.sh starts a moment before it writes started_at.
 PID_SLACK_SECONDS = 60
 CACHE_DAYS = 7
@@ -279,23 +282,42 @@ def find_leverctl():
 
 
 def linked_card(leverctl):
-    """The card this pane works on, or None. Lever answers only a process that runs in the pane."""
+    """The card this pane works on, as leverctl shows it, or None. Lever answers only a process that
+    runs in the pane."""
     if not os.environ.get("AIDE_TERMINAL_SOCKET") or (STATE / "lever-card-disabled").exists():
         return None
     try:
         shown = subprocess.run([leverctl, "board", "show", "--json"], stdin=subprocess.DEVNULL, capture_output=True,
                                text=True, timeout=CARD_TIMEOUT)
-        name = json.loads(shown.stdout)["card"]
+        shown = json.loads(shown.stdout)
+        name = shown["card"]
     except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
         return None
-    return name if isinstance(name, str) and CARD_NAME.match(name) else None
+    return shown if isinstance(name, str) and CARD_NAME.match(name) else None
 
 
-def card(session, directory):
-    """Finds the pane's card, then leaves the slower rest to a process of its own."""
+def record(leverctl, known, check):
+    """Writes the check on the card. Runs before this process leaves the pane, since leverctl finds
+    the notes through it, and names no card, so that Lever refuses one that is finished."""
+    # A card shown without the list comes from a leverctl that cannot record.
+    if not isinstance(known, list) or any(
+            isinstance(have, dict) and all(have.get(key) == value for key, value in check.items()) for have in known):
+        return
+    command = [leverctl, "board", "evidence", *(part for key, value in check.items() for part in (f"--{key}", value))]
+    try:
+        subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=EVIDENCE_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired):
+        return
+
+
+def card(session, directory, check):
+    """Finds the pane's card and records the check, then leaves the rest to a process of its own."""
     leverctl = find_leverctl()
-    name = linked_card(leverctl) if leverctl else None
-    if name:
+    shown = linked_card(leverctl) if leverctl else None
+    if shown:
+        name = shown["card"]
+        if check:
+            record(leverctl, shown.get("evidence"), check)
         subprocess.Popen([sys.executable, "-I", os.path.abspath(__file__), "card", "--on", name, "--session", session,
                           "--dir", directory], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL, start_new_session=True)
@@ -404,15 +426,21 @@ def main(argv=None):
     parser.add_argument("--session", default=os.environ.get("CLAUDE_CODE_SESSION_ID", ""))
     parser.add_argument("--dir", default=".")
     parser.add_argument("--on", metavar="CARD", help=argparse.SUPPRESS)
+    parser.add_argument("--evidence", metavar="NAME")
+    parser.add_argument("--result", choices=("pass", "fail"))
+    parser.add_argument("--at", metavar="TREE")
     parser.add_argument("--color", action="store_true")
     args = parser.parse_args(argv)
     if (args.action == "open") != bool(args.what):
         parser.error("open takes review or checks; the others take neither")
+    check = {"name": args.evidence, "result": args.result, "at": args.at} if args.evidence else None
+    if check and not (args.result and args.at):
+        parser.error("--evidence needs --result and --at")
     if args.action == "refresh":
         refresh(args.dir)
         return 0
     if args.action == "card":
-        return put_on_card(args.on, args.session, args.dir) if args.on else card(args.session, args.dir)
+        return put_on_card(args.on, args.session, args.dir) if args.on else card(args.session, args.dir, check)
     if args.action == "line":
         text = line(args.session, args.dir, args.color)
         if text:

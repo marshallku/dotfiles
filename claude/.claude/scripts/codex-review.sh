@@ -498,7 +498,13 @@ lever_status() {
 }
 
 lever_card() {
-    python3 -I "$SCRIPT_DIR/harness-line.py" card --session "${SESSION_ID:-${CLAUDE_CODE_SESSION_ID:-}}" </dev/null >/dev/null 2>&1 || true
+    python3 -I "$SCRIPT_DIR/harness-line.py" card --session "${SESSION_ID:-${CLAUDE_CODE_SESSION_ID:-}}" "$@" </dev/null >/dev/null 2>&1 || true
+}
+
+# Only a review that can approve a commit (mark_repo_reviewed) leaves its verdict on the card.
+lever_verdict() {
+    [[ "$MODE" == staged && -z "$FOCUS" ]] || return 0
+    lever_card --evidence cross-review --result "$1" --at "$REVIEW_TREE"
 }
 
 # codex-exec.sh writes the run's status file just after it starts.
@@ -620,6 +626,7 @@ case "$VERDICT_LINE" in
         # Only a staged review publishes commit approval: it alone reviewed the
         # exact content save.sh will commit. Branch/uncommitted/files are advisory.
         mark_repo_reviewed || exit 2
+        lever_verdict pass
         # COPAD_HOOK_PUBLISH: claude.review_approved $(jq -n --arg s "$SESSION_ID" --arg m "$MODE" '{session:$s,mode:$m}')
         # coctl's ack ({"queued":true}) must not trail the VERDICT on stdout.
         command -v coctl >/dev/null && coctl event publish claude.review_approved --quiet "$(jq -n --arg s "$SESSION_ID" --arg m "$MODE" '{session:$s,mode:$m}')" >/dev/null 2>&1 &
@@ -627,6 +634,7 @@ case "$VERDICT_LINE" in
         exit 0
         ;;
     "VERDICT: REVISE")
+        lever_verdict fail
         exit 1
         ;;
     *)

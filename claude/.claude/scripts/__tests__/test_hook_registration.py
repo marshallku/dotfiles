@@ -82,20 +82,26 @@ class HookRunTests(unittest.TestCase):
         for i in range(300):
             (repo / f"a-rather-long-file-name-{i}.txt").write_text("x")
         subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
-        long = "LONG: start " + "z" * 1200 + " and never touch the schema"
-        typed = ["FIRST: never push to master", *(f"message {i} " + "y" * 900 for i in range(40)), long, "LAST: skip the e2e"]
-        transcript = self.home / ".claude/projects/p/s.jsonl"
-        transcript.parent.mkdir(parents=True)
-        transcript.write_text("".join(json.dumps({"type": "user", "timestamp": "2026-12-01T00:00:00Z",
-                                                  "origin": {"kind": "human"}, "message": {"content": text}}) + "\n"
-                                      for text in typed))
-        self.run_hook("pre-compact.sh", {"cwd": str(repo)})
-        context = self.run_hook("session-start.sh", {"source": "compact"})["hookSpecificOutput"]["additionalContext"]
-        self.assertIn(typed[0], context)
-        self.assertIn(typed[-1], context)
-        self.assertIn(long, context, "a long instruction fits, so none of it may be cut")
+        typed = "- FIRST: never push to master\n" + "- " + "y" * 5900 + "\n- LAST: skip the e2e"
+        (self.root / "typed").write_text(typed)
+        leverctl = self.home / ".local/bin/leverctl"
+        leverctl.parent.mkdir(parents=True)
+        self.env["PATH"] = os.pathsep.join(p for p in os.environ["PATH"].split(os.pathsep)
+                                           if not (Path(p) / "leverctl").exists())
+
+        def restored(answer):
+            leverctl.write_text(f"#!/bin/sh\n{answer}\n")
+            leverctl.chmod(0o755)
+            self.run_hook("pre-compact.sh", {"cwd": str(repo)})
+            return self.run_hook("session-start.sh", {"source": "compact"})["hookSpecificOutput"]["additionalContext"]
+
+        context = restored(f'[ "$*" = "transcript prompts s --digest 6000" ] && cat "{self.root}/typed"')
+        self.assertIn(typed, context, "none of what was typed may be cut")
         self.assertIn("Standing work-unit gate", context)
         self.assertLess(len(context), 10_000, "Claude Code replaces a longer context with a preview")
+        for answer, told in (("exit 2", True), ("exit 5", False)):
+            with self.subTest(answer):
+                self.assertEqual("could not be listed here" in restored(answer), told)
 
 
 class SettingsTripwireTests(unittest.TestCase):

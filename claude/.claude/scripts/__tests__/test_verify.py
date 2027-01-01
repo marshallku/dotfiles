@@ -93,6 +93,64 @@ class ReceiptTests(Isolated):
         self.assertEqual(self.status(), 1)
 
 
+    def evidence(self):
+        """What verify.py recorded on the pane's card so far, as `name result`, and the last call's words."""
+        calls = [json.loads(line) for line in self.calls.read_text().splitlines()] if self.calls.exists() else []
+        return [f"{c[3]} {c[5]}" for c in calls], calls[-1] if calls else None
+
+    def in_pane(self, shown):
+        """A leverctl that shows `shown` as the pane's card and keeps the evidence it is given in it."""
+        self.calls, card = self.root / "evidence", self.root / "card.json"
+        card.write_text(json.dumps(shown))
+        leverctl = self.root / "leverctl"
+        leverctl.write_text(f"""#!{sys.executable}
+import json, sys
+args, card = sys.argv[1:], json.load(open({str(card)!r}))
+if args[:2] == ["board", "show"]:
+    print(json.dumps(card))
+elif args[:2] == ["board", "evidence"]:
+    open({str(self.calls)!r}, "a").write(json.dumps(args) + "\\n")
+    check = {{"name": args[3], "result": args[5], "at": args[7], "time": "2026-12-01T00:00Z"}}
+    card["evidence"] = [have for have in card["evidence"] if have["name"] != args[3]] + [check]
+    json.dump(card, open({str(card)!r}, "w"))
+""")
+        leverctl.chmod(0o755)
+        self.env.update(PATH=f"{self.root}:{os.environ['PATH']}", AIDE_TERMINAL_SOCKET=str(self.root / "sock"))
+
+    def test_card_keeps_one_result_per_check_name_and_no_argument(self):
+        self.in_pane({"card": "k7f2q", "evidence": []})
+        (self.repo / "sub").mkdir()
+        check = self.repo / "sub/check.sh"
+        check.write_text('exit "$1"\n')
+        (self.repo / "sub/other.sh").write_text("true\n")
+        runs = (
+            (["--", "bash", "sub/check.sh", "0"], "check.sh … pass"),
+            (["--", "bash", "sub/check.sh", "0"], None),  # nothing new to write
+            (["--sh", "cd sub && TOKEN=hunter2 bash check.sh 3"], "check.sh … fail"),
+            (["--", "bash", "sub/check.sh", "0"], None),  # the other command of that name still fails
+            (["--", "no-such-program-here"], None),
+            (["--", "bash", "-c", "echo 1 >> sub/new"], None),  # the content changed under it
+            (["--", "bash", "sub/check.sh", "0"], "check.sh … pass"),
+            (["--sh", "KEYS=(hunter2); true"], "check … pass"),
+            (["--sh", "cd sub >/dev/null && env -u HOME bash other.sh"], "other.sh pass"),
+        )
+        expected = []
+        for args, recorded in runs:
+            with self.subTest(args):
+                self.verify("run", *args)
+                expected += [recorded] if recorded else []
+                self.assertEqual(self.evidence()[0], expected)
+        last = self.evidence()[1]
+        self.assertEqual(last[:3] + last[4:5] + last[6:7], ["board", "evidence", "--name", "--result", "--at"])
+        self.assertRegex(last[7], "^[0-9a-f]{40}$")
+        self.assertNotIn("hunter2", self.calls.read_text())
+
+    def test_a_leverctl_that_cannot_record_leaves_the_check_as_it_was(self):
+        self.in_pane({"card": "k7f2q"})
+        self.assertEqual(self.verify("run", "--", *FAIL).returncode, 3)
+        self.assertEqual(self.evidence()[0], [])
+
+
 class LeverStatusTests(Isolated):
     def setUp(self):
         super().setUp()

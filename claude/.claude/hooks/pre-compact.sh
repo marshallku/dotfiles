@@ -53,9 +53,25 @@ GIT_CONTEXT=$(printf '%s' "$GIT_BLOCK" | awk 'cut { next } { n += length($0) + 1
 if [[ "$GIT_CONTEXT" == *"(cut)" ]] && [ $(( $(printf '%s' "$GIT_CONTEXT" | grep -c '^```') % 2 )) -eq 1 ]; then
     GIT_CONTEXT="$GIT_CONTEXT"$'\n```'
 fi
-OWNER_MESSAGES=$(python3 -I "$(dirname "$0")/../scripts/cctx.py" prompts "$SESSION" --digest 6000 2>/dev/null) || OWNER_MESSAGES=""
+OWNER_MESSAGES=""
 OWNER_BLOCK=""
-if [ -n "$OWNER_MESSAGES" ]; then
+TRANSCRIPT_STATUS=127
+if LEVERCTL=$(find_leverctl); then
+    TRANSCRIPT_STATUS=0
+    OWNER_MESSAGES=$(PORTABLE_TIMEOUT_KILL_AFTER=1 portable_timeout 10 "$LEVERCTL" transcript prompts "$SESSION" --digest 6000 \
+        </dev/null 2>/dev/null) || TRANSCRIPT_STATUS=$?
+fi
+# 5: nothing was typed in the session. Any other failure is told, or it would read as that.
+if [ "$TRANSCRIPT_STATUS" -ne 0 ] && [ "$TRANSCRIPT_STATUS" -ne 5 ]; then
+    case "$TRANSCRIPT_STATUS" in
+        127) REASON=no_leverctl ;;
+        2) REASON=leverctl_too_old ;;
+        *) REASON="leverctl_exit_$TRANSCRIPT_STATUS" ;;
+    esac
+    hook_event pre-compact skip reason="$REASON"
+    OWNER_BLOCK="(What the owner typed in this session could not be listed here ($REASON): \`leverctl transcript\` comes with a Lever newer than 1.0.75.)
+"
+elif [ -n "$OWNER_MESSAGES" ]; then
     hook_event pre-compact owner_messages chars="${#OWNER_MESSAGES}"
     OWNER_BLOCK="### What the owner typed in this session, word for word
 The summary above may paraphrase these. A cut or left-out message says so. Later messages override earlier ones, and some are already done.

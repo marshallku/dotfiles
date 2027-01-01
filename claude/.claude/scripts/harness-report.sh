@@ -171,7 +171,7 @@ if [ "$(uname -s)" = Darwin ]; then
     done
 fi
 # Lever's server plugins run unattended and report their runs only on its Automations screen.
-LEVERCTL=$(command -v leverctl || { [ -x "$HOME/.local/bin/leverctl" ] && printf '%s' "$HOME/.local/bin/leverctl"; } || true)
+LEVERCTL=$(find_leverctl || true)
 if [ -n "$LEVERCTL" ]; then
     STUCK_JOBS=$(PORTABLE_TIMEOUT_KILL_AFTER=1 portable_timeout "$LEVER_TIMEOUT" "$LEVERCTL" automations list --json </dev/null 2>/dev/null \
         | jq -r --argjson runs "$LEVER_FAILED_RUNS" '

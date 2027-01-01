@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # @hook-event: SessionStart
-# SessionStart hook: names the owner's Lever notes about this repository (topics, project board,
-# latest daily entries), so the session starts from past decisions instead of asking for them.
-# Paths and one line each; the agent opens what the task needs (CLAUDE.md "Knowledge vault").
-# Without leverctl, or when the vault does not answer, it adds nothing.
+# SessionStart hook: lists the owner's Lever notes about this repository (`leverctl repo-notes`) in
+# a session Lever does not tell itself: one outside its terminal panes, or whose pane gets no
+# context from it. Paths and one line each; the agent opens what the task needs (CLAUDE.md
+# "Knowledge vault"). Without leverctl, or when the vault does not answer, it adds nothing.
 #
 # Opt-out: touch ~/.claude/state/vault-context-disabled
 
@@ -26,24 +26,24 @@ CWD=$(printf '%s' "$INPUT" | jq -r '.cwd // empty' 2>/dev/null)
 # A resumed or compacted session already has its context; `claude -p` jobs bring their own.
 case "$SOURCE" in startup|clear) ;; *) echo '{}'; exit 0 ;; esac
 case "${CLAUDE_CODE_ENTRYPOINT:-cli}" in sdk*) echo '{}'; exit 0 ;; esac
-command -v leverctl >/dev/null 2>&1 || skip no_leverctl
+git -C "${CWD:-.}" rev-parse --git-dir >/dev/null 2>&1 || { echo '{}'; exit 0; }
+[ "${LEVER_AGENT_CONTEXT:-${AIDE_AGENT_CONTEXT:-}}" = on ] && skip lever_pane
+LEVERCTL=$(find_leverctl) || skip no_leverctl
 
-# The common dir, because a linked worktree's own folder name is not the repository's.
-COMMON_DIR=$(git -C "${CWD:-.}" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || { echo '{}'; exit 0; }
-REPO=$(basename "$(dirname "$COMMON_DIR")")
+# --at-start exits 0 whenever the command exists, also with no list to give.
+ANSWER=$(PORTABLE_TIMEOUT_KILL_AFTER=1 portable_timeout 4 "$LEVERCTL" repo-notes --at-start --json --dir "${CWD:-.}" </dev/null 2>/dev/null)
+case $? in
+    0) ;;
+    2) skip leverctl_too_old ;;
+    *) skip vault_unreachable ;;
+esac
+[ -n "$ANSWER" ] || skip no_notes
 
-HITS=$(portable_timeout 4 leverctl search "$REPO" --limit 50 --json 2>/dev/null) || skip vault_unreachable
-
-NOTES=$(printf '%s' "$HITS" | jq -r --arg repo "$REPO" '
-    def line: ((.summary // "") | gsub("\\s+"; " ") | .[0:140]) as $s
-        | "- `\(.path)`" + (if $s == "" then "" else ": " + $s end);
-    def named: (.path | split("/") | last | ascii_downcase) == ($repo | ascii_downcase);
-    [.[] | select(.path | test("^(topics|projects|board)/")) | select(.path != "topics/index")] as $lasting
-    | [.[] | select(.path | test("^(daily|logs)/[0-9]{4}-[0-9]{2}-[0-9]{2}$"))] as $dated
-    | (($lasting | map(select(named))) + ($lasting | map(select(named | not))))[0:4]
-      + ($dated | sort_by(.path | split("/") | last) | reverse | .[0:3])
-    | .[] | line' 2>/dev/null) || skip bad_answer
+NOTES=$(printf '%s' "$ANSWER" | jq -r '.notes[]
+    | ((.summary // "") | gsub("\\s+"; " ") | .[0:140]) as $s
+    | "- `\(.path)`" + (if $s == "" then "" else ": " + $s end)' 2>/dev/null) || skip bad_answer
 [ -n "$NOTES" ] || skip no_notes
+REPO=$(printf '%s' "$ANSWER" | jq -r '.repo')
 
 hook_event vault-context inject notes="$(printf '%s\n' "$NOTES" | wc -l | tr -d ' ')"
 CONTEXT="## Notes about $REPO in the owner's vault

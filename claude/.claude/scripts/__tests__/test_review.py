@@ -233,6 +233,28 @@ print(json.dumps({"type":"result", "subtype":"success", "session_id":session,
         self.assertEqual(rows[-1]["round"], 3)
         self.assertFalse(rows[-1]["resumed"])
 
+    def test_card_keeps_the_verdicts_that_decide_on_the_commit(self):
+        calls = self.root / "calls"
+        leverctl = self.bin / "leverctl"
+        leverctl.write_text(f"""#!/bin/sh
+case "$2" in
+show) echo '{{"card": "k7f2q", "evidence": []}}' ;;
+evidence) echo "$*" >> "{calls}" ;;
+esac
+""")
+        leverctl.chmod(0o755)
+        self.env["AIDE_TERMINAL_SOCKET"] = str(self.root / "terminal.sock")
+        self.write("code.py", "changed = True\n")
+        tree = self.git("write-tree")
+        self.env["FAKE_VERDICT"] = "REVISE"
+        self.review("--session", "s1", status=1)
+        self.env["FAKE_VERDICT"] = "APPROVED"
+        self.review("--session", "s1", "--reviewer", "claude")
+        self.review("--uncommitted")
+        self.review("--session", "s2", "--focus", "names only")
+        self.assertEqual(calls.read_text().splitlines(), [
+            f"board evidence --name cross-review --result {result} --at {tree}" for result in ("fail", "pass")])
+
     def test_restart_round_zero_keeps_resuming(self):
         self.env["CODEX_REVIEW_RESTART_ROUND"] = "0"
         self.revise_rounds(3)

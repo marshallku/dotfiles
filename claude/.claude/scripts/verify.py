@@ -33,6 +33,15 @@ LINE_WIDTH = 400
 FAILURE_RE = re.compile(
     r"^(?:FAIL|FAILED|ERROR|--- FAIL|error(?:\[\w+\])?:)|test result: FAILED|panicked at|\.\.\. FAILED$"
     r"|AssertionError|\b[1-9]\d* (?:failed|failing)\b|^\s*(?:✕|✗|×) ")
+NOT_RUN = (126, 127, 130, 143)  # could not start, or was interrupted: says nothing about the code
+INTERPRETERS = {"python", "python3", "node", "bash", "sh", "zsh", "ruby", "perl", "tsx"}
+RUNNERS = {"cargo", "go", "npm", "pnpm", "yarn", "bun", "npx", "make", "just", "git", "uv", "deno"}
+SCRIPT_RUNNERS = {"npm", "pnpm", "yarn", "bun", "uv"}  # what follows their run or exec is a script or program
+WRAPPERS = {"env", "nice", "time", "command", "exec"}
+SETUP = {"cd", "export", "set", "source", ".", "unset", "true"}
+COMPUTED = re.compile(r"""`|=["']?\$?\(""")  # a list or a command's output as a value, whose words would read as commands
+ASSIGNMENT = re.compile(r"[A-Za-z_]\w*=")
+PLAIN_WORD = re.compile(r"[A-Za-z][\w.:-]{0,39}")
 LIB = Path(__file__).resolve().parents[1] / "hooks/_lib.sh"
 
 
@@ -95,14 +104,78 @@ def summarize(log, failed, tail):
         print(clip(line))
 
 
-def notify_lever():
+def first_step(command):
+    """The words of the first command in a shell line that is more than setup, without its wrappers,
+    and whether anything follows it."""
+    lexer = shlex.shlex(command.replace("\n", ";"), posix=True, punctuation_chars=True)
+    lexer.whitespace_split, lexer.commenters = True, ""
+    words = [*lexer, ";"]
+    step, target = [], False
+    for position, word in enumerate(words):
+        if target:
+            target = False
+            continue
+        if word and not set(word) - set("<>|&") and set(word) & set("<>"):
+            target = True  # a redirect ends no command, and the word after it is a file
+            continue
+        if not word or set(word) - set("();<>|&"):
+            step.append(word)
+            continue
+        while step and (ASSIGNMENT.match(step[0]) or step[0] in WRAPPERS):
+            if step.pop(0) in WRAPPERS:
+                while step and re.fullmatch(r"-.*|\d+", step[0]):
+                    if step.pop(0) == "-u" and step:
+                        step.pop(0)
+        if step and step[0] not in SETUP:
+            return step, position < len(words) - 1
+        step = []
+    return [], False
+
+
+def check_name(command, folder):
+    """What a check is called where its command line must not go: an argument can hold anything, so
+    only the program and a known runner's subcommand are named, and a dropped rest shows as `…`."""
+    try:
+        words, more = ([], True) if COMPUTED.search(command) else first_step(command)
+    except ValueError:
+        words, more = [], False
+    program = Path(words[0]).name if words else ""
+    name, rest = [program], words[1:]
+    if program in INTERPRETERS and rest:
+        if rest[0] == "-m" and len(rest) > 1:
+            name, rest = [program, *rest[:2]], rest[2:]
+        elif not rest[0].startswith("-"):
+            name, rest = [Path(rest[0]).name], rest[1:]
+    elif program in RUNNERS:
+        while rest and PLAIN_WORD.fullmatch(rest[0]) and len(name) < (
+                3 if program in SCRIPT_RUNNERS and name[-1] in ("run", "exec") else 2):
+            name.append(rest.pop(0))
+    if not all(PLAIN_WORD.fullmatch(word) or word == "-m" for word in name):
+        name, rest = ["check"], words
+    return " ".join([*name, *(["…"] if rest or more else []), *([f"({Path(folder).name})"] if folder != "." else [])])
+
+
+def evidence(directory, receipt):
+    """The harness-line.py arguments that record this run on the pane's card. A name can stand for
+    several commands, so it passes only when the newest run of each on this content passed."""
+    if not receipt["tree"] or receipt["exit"] in NOT_RUN or not os.environ.get("AIDE_TERMINAL_SOCKET"):
+        return []
+    name = check_name(receipt["command"], receipt["cwd"])
+    newest = {(r["command"], r["cwd"]): r["exit"] for r in load_receipts(directory)
+              if r["tree"] == receipt["tree"] and r["exit"] not in NOT_RUN
+              and check_name(r["command"], r["cwd"]) == name}
+    return ["--evidence", name, "--result", "fail" if any(newest.values()) else "pass", "--at", receipt["tree"]]
+
+
+def notify_lever(directory, receipt):
     scripts = Path(__file__).resolve().parent
     quiet = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
     try:
         subprocess.Popen([sys.executable, "-I", str(scripts / "lever-status.py"), "push"],
                          start_new_session=True, **quiet)
-        subprocess.run([sys.executable, "-I", str(scripts / "harness-line.py"), "card"], check=False, **quiet)
-    except OSError as error:
+        subprocess.run([sys.executable, "-I", str(scripts / "harness-line.py"), "card", *evidence(directory, receipt)],
+                       check=False, **quiet)
+    except (OSError, ValueError, KeyError) as error:
         print(f"[verify] Lever not updated: {error}", file=sys.stderr)
 
 
@@ -141,7 +214,7 @@ def cmd_run(args):
         temporary = directory / f".{name}.tmp"
         temporary.write_text(json.dumps(receipt, ensure_ascii=False) + "\n", encoding="utf-8")
         temporary.replace(directory / f"{name}.json")
-        notify_lever()
+        notify_lever(directory, receipt)
     summarize(log, status != 0, args.tail)
     note = "" if stable or not repo else " · code changed while it ran, so this covers nothing: run it again"
     print(f"[verify] {'PASS' if status == 0 else 'FAIL'} exit={status} {elapsed:.1f}s · {clip(shown)}{note}\n"
